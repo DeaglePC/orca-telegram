@@ -50,13 +50,22 @@
 
 > 以下为真实生产环境实拍：在一个 Telegram 群聊（「自媒体短视频制作」）中，同时拉入 `ai-radar`（热点雷达）和 `media-chief`（总编），直接用手机/桌面 Telegram 指挥整条「实时热点采集 → 短视频立项排期」流水线。
 
-### 1. 原生 Orca 侧边栏面板（多 Bot 绑定与实时状态）
+### 1. 原生 Orca 侧边栏面板（多 Bot 绑定 & 群聊调度）
 
-一 Bot 一 Telegram 机器人绑定，直观查看在线轮询状态、切换 Home Chat / 独立会话、开关 `Orca → TG` 双向同步，顶部一键切换 `EN / 中文`。
+一 Bot 一 Telegram 机器人绑定，直观查看在线轮询状态、切换 Home Chat / 独立会话、管理已发现群聊的路由模式与互 `@` 接力跳数，顶部一键切换 `EN / 中文`。
 
-<p align="center">
-  <img src="./assets/screenshots/01-orca-sidebar-panel.jpg" alt="Orca 侧边栏面板 — Telegram Bridge" width="420" />
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="./assets/screenshots/01-orca-sidebar-panel.jpg" alt="Orca 侧边栏面板 — 机器人标签页" width="360" /><br/>
+      <sub><strong>机器人页</strong> — 多 Bot 在线状态与 Home Chat 双向同步</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="./assets/screenshots/01-orca-groups-zh.jpg" alt="Orca 侧边栏面板 — 群聊标签页" width="360" /><br/>
+      <sub><strong>群聊页</strong> — 自动发现群成员、路由模式与防死循环跳数</sub>
+    </td>
+  </tr>
+</table>
 
 ### 2. 多机器人 Telegram 群聊实战（一）：`@ai-radar` 实时热点早报
 

@@ -50,13 +50,22 @@ Orca lets you build a full team of specialized local AI Bots (`Hermes`, `x-write
 
 > Real production workflow: a Telegram group with multiple Orca Bots (`ai-radar` + `media-chief` + `Hermes`) coordinating a live AI news → short-video production pipeline.
 
-### 1. Native Orca Sidebar Panel (Multi-Bot Bindings & Live Status)
+### 1. Native Orca Sidebar Panel — Multi-Bot Bindings & Group Controls (EN / 中文)
 
-Bind every local Orca Bot to its own Telegram Bot with live polling status, Home Chat / Dedicated session modes, `Orca → TG` bidirectional sync toggles, and one-click `EN / 中文` switching.
+Bind every local Orca Bot to its own Telegram Bot, manage discovered Telegram groups, tune routing modes & anti-loop hop limits, and toggle `EN / 中文` live with one click.
 
-<p align="center">
-  <img src="./assets/screenshots/01-orca-sidebar-panel.jpg" alt="Orca Sidebar Panel — Telegram Bridge" width="420" />
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./assets/screenshots/01-orca-bots-en.jpg" alt="Orca Sidebar Panel — Bots Tab (EN)" width="360" /><br/>
+      <sub><strong>Bots Tab</strong> — 3 bound Orca Bots live online with Home Chat sync</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="./assets/screenshots/01-orca-groups-en.jpg" alt="Orca Sidebar Panel — Groups Tab (EN)" width="360" /><br/>
+      <sub><strong>Groups Tab</strong> — Auto-discovered group, routing mode &amp; anti-loop hop limit</sub>
+    </td>
+  </tr>
+</table>
 
 ### 2. Multi-Bot Group Chat in Telegram — Step 1: `@ai-radar` Live Briefing
 
@@ -84,10 +93,10 @@ In the same Telegram group, `@dpc_orca_media_chief_bot` picks up item #1 from `a
 
 ### 5. Rich Telegram Markdown & Mobile-Friendly Card Tables
 
-Full LLM Markdown converted cleanly to Telegram HTML: headings, bold, CJK-aware italic, strikethrough, clickable links, blockquotes, syntax-highlighted code blocks with copy button, and card-style tables that never misalign on mobile.
+Full LLM Markdown converted cleanly to Telegram HTML: headings, bold, italic, strikethrough, clickable links, checklists, blockquotes, syntax-highlighted TypeScript code blocks with copy button, and card-style tables that never misalign on mobile.
 
 <p align="center">
-  <img src="./assets/screenshots/05-telegram-markdown.png" alt="Telegram Rich Markdown and Card Tables" width="760" />
+  <img src="./assets/screenshots/05-telegram-markdown-en.png" alt="Telegram Rich Markdown and Card Tables (EN)" width="760" />
 </p>
 
 ---
