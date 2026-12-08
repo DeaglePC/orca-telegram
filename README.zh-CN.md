@@ -21,6 +21,7 @@
 
 <p>
   <a href="#-为什么需要-telegram-bridge">核心价值</a> ·
+  <a href="#-实拍效果展示">实拍截图</a> ·
   <a href="#-核心特性">核心特性</a> ·
   <a href="#-架构设计">架构设计</a> ·
   <a href="#-3-分钟快速上手">快速上手</a> ·
@@ -42,6 +43,52 @@
 - **一 Bot 一独立 Telegram 身份**：每个 Orca Bot 绑定各自专属的 `@BotFather` 机器人，拥有独立头像、名称与 `@username`。
 - **突破 Telegram「机器人互不可见」官方限制**：Telegram Bot API 默认禁止 Bot A 收到 Bot B 发出的群消息。本插件让所有已绑定机器人共享同一个本地 Worker 进程，通过**本地群聊总线（Local Group Bus）**维护共享群上下文，并支持**机器人之间互相 `@username` 自动接力协作**（内置最大跳数限制，杜绝死循环）。
 - **真正的双向实时同步**：无论你在手机/电脑 Telegram 里发消息，还是回到 Orca 桌面/手机端直接与 Bot 聊天（甚至 Orca 定时自动化推送简报到主聊天），双端自动保持同步，零历史刷屏、零重复回声。
+
+---
+
+## 📸 实拍效果展示
+
+> 以下为真实生产环境实拍：在一个 Telegram 群聊（「自媒体短视频制作」）中，同时拉入 `ai-radar`（热点雷达）和 `media-chief`（总编），直接用手机/桌面 Telegram 指挥整条「实时热点采集 → 短视频立项排期」流水线。
+
+### 1. 原生 Orca 侧边栏面板（多 Bot 绑定与实时状态）
+
+一 Bot 一 Telegram 机器人绑定，直观查看在线轮询状态、切换 Home Chat / 独立会话、开关 `Orca → TG` 双向同步，顶部一键切换 `EN / 中文`。
+
+<p align="center">
+  <img src="./assets/screenshots/01-orca-sidebar-panel.jpg" alt="Orca 侧边栏面板 — Telegram Bridge" width="420" />
+</p>
+
+### 2. 多机器人 Telegram 群聊实战（一）：`@ai-radar` 实时热点早报
+
+在群里 `@dpc_orca_ai_radar_bot` 询问今日 AI 新闻，机器人实时采集并输出富文本早报；顶部状态栏可看到后续机器人被派活时的 **`... orca_media_chief is typing`** 输入提示。
+
+<p align="center">
+  <img src="./assets/screenshots/02-telegram-group-radar.png" alt="Telegram 多机器人群聊 — AI 热点雷达" width="760" />
+</p>
+
+### 3. 幕后核心原理：本地群聊总线打破 Telegram「机器人互盲」
+
+Telegram 官方禁止机器人互相读取消息；本插件通过**本地群聊总线**自动把群内成员名单与 `[Bot ai-radar]` 刚发的早报上下文完整注入到 `media-chief` 的 Orca 会话中，`media-chief` 收到后立刻在 Orca 本地执行命令与读写文件。
+
+<p align="center">
+  <img src="./assets/screenshots/03-orca-group-bus-context.png" alt="Orca 本地群聊总线 — 跨机器人共享上下文" width="760" />
+</p>
+
+### 4. 多机器人 Telegram 群聊实战（二）：`@media-chief` 接单并调度团队流水线
+
+紧接着在同一个群里 `@dpc_orca_media_chief_bot` 把第 1 条热点做成视频，`media-chief` 基于 `ai-radar` 刚收集的一手资料直接立项、派活给 `video-producer` / `media-critic` / `media-publisher`，并在群里回传完整排期计划。
+
+<p align="center">
+  <img src="./assets/screenshots/04-telegram-group-chief.png" alt="Telegram 多机器人群聊 — 总编接单调度" width="760" />
+</p>
+
+### 5. Telegram 原生富文本与移动端友好卡片表格
+
+自动将大模型 Markdown 转为 Telegram 富文本 HTML：标题、加粗、中文标点兼容斜体、删除线、可点超链接、嵌套列表、绿色引用块、带复制按钮的语法高亮代码块，以及绝不错位的卡片式表格。
+
+<p align="center">
+  <img src="./assets/screenshots/05-telegram-markdown.png" alt="Telegram 富文本与卡片表格渲染" width="760" />
+</p>
 
 ---
 

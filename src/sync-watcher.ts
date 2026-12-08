@@ -140,6 +140,7 @@ export function computeUnsyncedOrcaMessages(params: {
 
   for (const item of fresh) {
     if (item.role === 'user' && !params.mirrorUserFromOrca) continue
+    if (item.role === 'assistant' && /^NO_REPLY$/i.test(item.text.trim())) continue
     if (params.echoSuppressor.isSuppressed(params.chatId, item.role, item.text, now)) continue
     toForward.push(item)
   }

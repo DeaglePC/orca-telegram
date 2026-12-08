@@ -1125,7 +1125,11 @@ export class BridgeEngine {
         })
 
         const ws = getWorkerStrings(this.getLocale())
-        const finalText = reply.replyText || ws.emptyReplyFallback
+        const trimmedReply = reply.replyText.trim()
+        if (/^NO_REPLY$/i.test(trimmedReply)) {
+          return
+        }
+        const finalText = trimmedReply || ws.emptyReplyFallback
         await this.sendReplyWithAttachments(
           token,
           message.chat.id,
@@ -1492,7 +1496,10 @@ export class BridgeEngine {
 
         if (params.turnSignal.aborted) return
         replyText = result.replyText.trim()
-        if (!replyText) return
+        if (!replyText || /^NO_REPLY$/i.test(replyText)) {
+          replyText = ''
+          return
+        }
 
         const sent = await this.sendReplyWithAttachments(
           token,

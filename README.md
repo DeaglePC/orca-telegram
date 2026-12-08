@@ -21,6 +21,7 @@
 
 <p>
   <a href="#-why-telegram-bridge">Why</a> ·
+  <a href="#-screenshots">Screenshots</a> ·
   <a href="#-features">Features</a> ·
   <a href="#-architecture">Architecture</a> ·
   <a href="#-quick-start">Quick Start</a> ·
@@ -42,6 +43,52 @@ Orca lets you build a full team of specialized local AI Bots (`Hermes`, `x-write
 - **Every Orca Bot gets its own Telegram identity**: Bind each Orca Bot to a dedicated `@BotFather` bot with its own avatar, name, and `@username`.
 - **Breaks Telegram's Bot-to-Bot Blindness**: Telegram's official Bot API intentionally prevents Bot A from seeing Bot B's messages in groups. Because all your bound bots run inside one local Orca Plugin Worker, our **Local Group Bus** shares a unified group transcript across every bot and supports **automatic bot-to-bot `@mention` handoffs** with built-in anti-loop hop limits.
 - **True Two-Way Sync**: Chat from Telegram *or* chat directly inside Orca Desktop/Mobile (including scheduled Orca automations) — both sides stay effortlessly in sync without history flooding or echo loops.
+
+---
+
+## 📸 Screenshots
+
+> Real production workflow: a Telegram group with multiple Orca Bots (`ai-radar` + `media-chief` + `Hermes`) coordinating a live AI news → short-video production pipeline.
+
+### 1. Native Orca Sidebar Panel (Multi-Bot Bindings & Live Status)
+
+Bind every local Orca Bot to its own Telegram Bot with live polling status, Home Chat / Dedicated session modes, `Orca → TG` bidirectional sync toggles, and one-click `EN / 中文` switching.
+
+<p align="center">
+  <img src="./assets/screenshots/01-orca-sidebar-panel.jpg" alt="Orca Sidebar Panel — Telegram Bridge" width="420" />
+</p>
+
+### 2. Multi-Bot Group Chat in Telegram — Step 1: `@ai-radar` Live Briefing
+
+Ask `@dpc_orca_ai_radar_bot` for today's AI news inside a Telegram group. Notice the live **`... orca_media_chief is typing`** status at the top once the next bot is dispatched.
+
+<p align="center">
+  <img src="./assets/screenshots/02-telegram-group-radar.png" alt="Telegram Multi-Bot Group — AI Radar Briefing" width="760" />
+</p>
+
+### 3. Under the Hood — Local Group Bus Breaks Telegram's Bot-to-Bot Blindness
+
+Because Telegram's official Bot API hides Bot A's messages from Bot B, **Telegram Bridge** injects the group roster and `[Bot ai-radar]`'s previous reply straight into `media-chief`'s Orca session — so `media-chief` immediately knows the exact context and starts running local tools and files in Orca.
+
+<p align="center">
+  <img src="./assets/screenshots/03-orca-group-bus-context.png" alt="Orca Local Group Bus — Shared Cross-Bot Context" width="760" />
+</p>
+
+### 4. Multi-Bot Group Chat in Telegram — Step 2: `@media-chief` Accepts & Dispatches Pipeline
+
+In the same Telegram group, `@dpc_orca_media_chief_bot` picks up item #1 from `ai-radar`'s briefing, checks for duplicates, dispatches `video-producer` / `media-critic` / `media-publisher`, and replies with the full production schedule.
+
+<p align="center">
+  <img src="./assets/screenshots/04-telegram-group-chief.png" alt="Telegram Multi-Bot Group — Media Chief Dispatch" width="760" />
+</p>
+
+### 5. Rich Telegram Markdown & Mobile-Friendly Card Tables
+
+Full LLM Markdown converted cleanly to Telegram HTML: headings, bold, CJK-aware italic, strikethrough, clickable links, blockquotes, syntax-highlighted code blocks with copy button, and card-style tables that never misalign on mobile.
+
+<p align="center">
+  <img src="./assets/screenshots/05-telegram-markdown.png" alt="Telegram Rich Markdown and Card Tables" width="760" />
+</p>
 
 ---
 
