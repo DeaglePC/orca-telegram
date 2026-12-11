@@ -367,6 +367,72 @@ test('binds multiple bots, pairs user, runs DM + multi-bot group handoff + Orca-
     assert.equal(switchedBinding.targetChatId, 'chat-writer-topic-a')
     assert.equal(switchedBinding.activeChatTitle, 'AI Agent 长文选题')
 
+    // 8. Interactive /menu control panel in DM and Group
+    sentMessages.length = 0
+    editedMessages.length = 0
+    await engine.processUpdate('bot-writer', {
+      update_id: 20,
+      message: {
+        message_id: 95,
+        date: 1020,
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        chat: { id: 8888, type: 'private' },
+        text: '/menu'
+      }
+    })
+    assert.equal(sentMessages.length, 1)
+    assert.ok((sentMessages[0].replyMarkup?.inline_keyboard.length ?? 0) >= 4)
+
+    // Toggle sync & language via inline buttons
+    await engine.processUpdate('bot-writer', {
+      update_id: 21,
+      callback_query: {
+        id: 'cbq-sync',
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        message: { message_id: 505, date: 1021, chat: { id: 8888, type: 'private' } },
+        data: 'm:sync'
+      }
+    })
+    await engine.processUpdate('bot-writer', {
+      update_id: 22,
+      callback_query: {
+        id: 'cbq-lang',
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        message: { message_id: 505, date: 1022, chat: { id: 8888, type: 'private' } },
+        data: 'm:lang'
+      }
+    })
+    assert.ok(editedMessages.some((m) => m.text.includes('Control Menu')))
+
+    // Group /menu + mode switch + lead bot picker
+    sentMessages.length = 0
+    await engine.processUpdate('bot-writer', {
+      update_id: 23,
+      message: {
+        message_id: 96,
+        date: 1023,
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        chat: { id: -100999, type: 'supergroup', title: '自媒体团队群' },
+        text: '/menu'
+      }
+    })
+    assert.equal(sentMessages.length, 1)
+    assert.ok(sentMessages[0].text.includes('Group Menu'))
+    assert.ok((sentMessages[0].replyMarkup?.inline_keyboard.length ?? 0) >= 5)
+
+    await engine.processUpdate('bot-writer', {
+      update_id: 24,
+      callback_query: {
+        id: 'cbq-gmode',
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        message: { message_id: 506, date: 1024, chat: { id: -100999, type: 'supergroup', title: '自媒体团队群' } },
+        data: 'g:mode:broadcast'
+      }
+    })
+    const snapAfterGroupMenu = await worker.request('bridge.getState')
+    const grp = snapAfterGroupMenu.groups.find((g) => g.chatId === -100999)
+    assert.equal(grp?.mode, 'broadcast')
+
     assert.deepEqual(worker.refusals, [])
   } finally {
     await worker.deactivate()

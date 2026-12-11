@@ -557,23 +557,53 @@ export interface WorkerStrings {
   chatNotFound: (query: string) => string
   chatUseUsage: string
   callbackUnauthorized: string
+  menuDmTitle: (botName: string, agent: string) => string
+  menuDmSummary: (activeChat: string, syncOn: boolean, langLabel: string) => string
+  menuGroupTitle: (groupTitle: string, memberCount: number) => string
+  menuGroupSummary: (mode: string, leadName: string | null, allowHandoff: boolean, maxHops: number) => string
+  menuLeadPickerTitle: (groupTitle: string) => string
+  menuBtnOpen: string
+  menuBtnBack: string
+  menuBtnChats: string
+  menuBtnNew: string
+  menuBtnHome: string
+  menuBtnSync: (on: boolean) => string
+  menuBtnStatus: string
+  menuBtnLang: string
+  menuBtnHelp: string
+  menuBtnId: string
+  menuBtnRefresh: string
+  menuBtnGroupBots: string
+  menuBtnModeMention: string
+  menuBtnModeLead: string
+  menuBtnModeBroadcast: string
+  menuBtnPickLead: string
+  menuBtnClearLead: string
+  menuBtnHandoff: (on: boolean) => string
+  menuBtnHopsLabel: (hops: number) => string
+  menuBtnStop: string
+  menuToastLangSwitched: string
+  menuToastHandoff: (on: boolean) => string
+  menuToastHops: (hops: number) => string
+  menuToastRefreshed: string
 }
 
 const EN_WORKER: WorkerStrings = {
   commands: [
-    { command: 'help', description: 'Show bot and group chat usage guide' },
+    { command: 'menu', description: 'Open interactive button control panel' },
+    { command: 'chats', description: 'List and switch between this bot Orca chats' },
+    { command: 'use', description: 'Switch chat by index, ID prefix, or title' },
+    { command: 'new', description: 'Start a fresh dedicated chat in Orca' },
+    { command: 'home', description: 'Switch back to the bot Home Chat' },
     { command: 'status', description: 'Show binding, target chat, and sync status' },
     { command: 'bots', description: 'List bound Orca bots in this group' },
     { command: 'mode', description: 'Switch group mode: mention | lead | broadcast' },
     { command: 'lead', description: 'Set or clear group lead bot (@bot or none)' },
     { command: 'sync', description: 'Toggle Orca -> Telegram sync (on/off)' },
-    { command: 'new', description: 'Start a fresh dedicated chat in Orca' },
-    { command: 'home', description: 'Switch back to the bot Home Chat' },
-    { command: 'chats', description: 'List and switch between this bot Orca chats' },
-    { command: 'use', description: 'Switch chat by index, ID prefix, or title' },
     { command: 'stop', description: 'Stop active bot-to-bot handoffs in this group' },
     { command: 'pair', description: 'Authorize your account with Orca pairing code' },
-    { command: 'id', description: 'Show current User ID and Chat ID' }
+    { command: 'id', description: 'Show current User ID and Chat ID' },
+    { command: 'help', description: 'Show bot and group chat usage guide' }
   ],
   unauthorizedDm: (userId) =>
     `🔒 Not authorized to access local Orca bots.\nYour Telegram User ID: ${userId}\nGenerate a pairing code in Orca → Telegram Bridge and send:\n/pair <6-digit-code>`,
@@ -597,6 +627,7 @@ const EN_WORKER: WorkerStrings = {
       '• Bots can @mention each other to collaborate automatically',
       '',
       'Commands:',
+      '/menu — Open interactive button control panel',
       '/status — Show binding & sync status',
       '/bots — List bound Orca bots in this group',
       '/mode mention|lead|broadcast — Switch group routing mode',
@@ -663,24 +694,64 @@ const EN_WORKER: WorkerStrings = {
   chatSwitchToast: (title) => `Switched to: ${title}`,
   chatNotFound: (query) => `❌ No active chat matched "${query}". Send /chats to pick from the list.`,
   chatUseUsage: 'Usage: `/use <number | chatId prefix | title keyword>` (or `/use home`, `/use new`). Send `/chats` first to view numbers.',
-  callbackUnauthorized: '🔒 Unauthorized. Please pair with /pair first.'
+  callbackUnauthorized: '🔒 Unauthorized. Please pair with /pair first.',
+  menuDmTitle: (botName, agent) => `🎛 **${botName} Control Menu** (\`${agent}\`)`,
+  menuDmSummary: (activeChat, syncOn, langLabel) =>
+    [
+      `• Active Chat: **${activeChat}**`,
+      `• Orca → TG Sync: ${syncOn ? '✅ On' : '⏸️ Off'}`,
+      `• Language: ${langLabel}`
+    ].join('\n'),
+  menuGroupTitle: (groupTitle, memberCount) => `🎛 **Group Menu · ${groupTitle}** (${memberCount} bot(s))`,
+  menuGroupSummary: (mode, leadName, allowHandoff, maxHops) =>
+    [
+      `• Routing Mode: **${mode}**`,
+      `• Lead Bot: **${leadName ?? 'None'}**`,
+      `• Bot-to-Bot @Handoff: ${allowHandoff ? `✅ On (max ${maxHops} hops)` : '⏸️ Off'}`
+    ].join('\n'),
+  menuLeadPickerTitle: (groupTitle) => `⭐ **Select Lead Bot for "${groupTitle}"**`,
+  menuBtnOpen: '🎛 Open Control Menu',
+  menuBtnBack: '⬅️ Back to Menu',
+  menuBtnChats: '💬 Switch Chat',
+  menuBtnNew: '✨ New Chat',
+  menuBtnHome: '🏠 Home Chat',
+  menuBtnSync: (on) => (on ? '🔄 Sync: ON' : '⏸️ Sync: OFF'),
+  menuBtnStatus: '📊 Status',
+  menuBtnLang: '🌐 中文',
+  menuBtnHelp: '❓ Help',
+  menuBtnId: '🆔 My ID',
+  menuBtnRefresh: '🔄 Refresh',
+  menuBtnGroupBots: '🤖 Group Bots',
+  menuBtnModeMention: '@Mention',
+  menuBtnModeLead: 'Lead Bot',
+  menuBtnModeBroadcast: 'Broadcast',
+  menuBtnPickLead: '⭐ Set Lead Bot',
+  menuBtnClearLead: '🚫 Clear Lead Bot',
+  menuBtnHandoff: (on) => (on ? '🔗 @Handoff: ON' : '⏸️ @Handoff: OFF'),
+  menuBtnHopsLabel: (hops) => `Max Hops: ${hops}`,
+  menuBtnStop: '🛑 Stop Handoffs',
+  menuToastLangSwitched: 'Switched language to English',
+  menuToastHandoff: (on) => `Bot-to-bot @handoff: ${on ? 'ON' : 'OFF'}`,
+  menuToastHops: (hops) => `Max bot hops set to ${hops}`,
+  menuToastRefreshed: 'Menu refreshed'
 }
 
 const ZH_WORKER: WorkerStrings = {
   commands: [
-    { command: 'help', description: '查看机器人与群聊使用说明' },
+    { command: 'menu', description: '打开可视化按钮控制菜单' },
+    { command: 'chats', description: '查看并一键切换该 Bot 的 Orca 会话' },
+    { command: 'use', description: '按编号、ID 前缀或关键词切换会话' },
+    { command: 'new', description: '在 Orca 中为本次对话新开独立聊天' },
+    { command: 'home', description: '切回 Bot 的 Home Chat 主聊天' },
     { command: 'status', description: '查看绑定状态与同步模式' },
     { command: 'bots', description: '列出当前群内已绑定的 Orca 机器人' },
     { command: 'mode', description: '切换群聊模式: mention | lead | broadcast' },
     { command: 'lead', description: '设置群聊主控机器人 (@bot 或 none)' },
     { command: 'sync', description: '开关 Orca -> Telegram 双向同步 (on/off)' },
-    { command: 'new', description: '在 Orca 中为本次对话新开独立聊天' },
-    { command: 'home', description: '切回 Bot 的 Home Chat 主聊天' },
-    { command: 'chats', description: '查看并一键切换该 Bot 的 Orca 会话' },
-    { command: 'use', description: '按编号、ID 前缀或关键词切换会话' },
     { command: 'stop', description: '立即中止当前群聊中的机器人接力' },
     { command: 'pair', description: '使用 Orca 配对码授权此账号' },
-    { command: 'id', description: '显示当前用户 ID 与会话 ID' }
+    { command: 'id', description: '显示当前用户 ID 与会话 ID' },
+    { command: 'help', description: '查看机器人与群聊使用说明' }
   ],
   unauthorizedDm: (userId) =>
     `🔒 尚未授权访问本地 Orca Bot。\n你的 Telegram User ID: ${userId}\n请在 Orca 的 Telegram Bridge 面板生成配对码，然后发送：\n/pair <6位配对码>`,
@@ -704,6 +775,7 @@ const ZH_WORKER: WorkerStrings = {
       '• 机器人之间也可以互相 @ 接力协作',
       '',
       '常用命令：',
+      '/menu — 打开可视化按钮控制面板',
       '/status — 查看绑定与同步状态',
       '/bots — 查看当前群内已绑定的 Bot',
       '/mode mention|lead|broadcast — 切换群聊路由模式',
@@ -770,7 +842,46 @@ const ZH_WORKER: WorkerStrings = {
   chatSwitchToast: (title) => `已切换：${title}`,
   chatNotFound: (query) => `❌ 未找到匹配「${query}」的活动会话，请先发 /chats 查看列表。`,
   chatUseUsage: '用法：`/use <编号 | ID前缀 | 标题关键词>`（也支持 `/use home`、`/use new`），可先发 `/chats` 查看编号。',
-  callbackUnauthorized: '🔒 未授权，请先使用 /pair 配对。'
+  callbackUnauthorized: '🔒 未授权，请先使用 /pair 配对。',
+  menuDmTitle: (botName, agent) => `🎛 **${botName} 控制菜单**（\`${agent}\`）`,
+  menuDmSummary: (activeChat, syncOn, langLabel) =>
+    [
+      `• 当前会话：**${activeChat}**`,
+      `• Orca → TG 双向同步：${syncOn ? '✅ 开启' : '⏸️ 关闭'}`,
+      `• 界面语言：${langLabel}`
+    ].join('\n'),
+  menuGroupTitle: (groupTitle, memberCount) => `🎛 **群聊控制菜单 · ${groupTitle}**（${memberCount} 个机器人）`,
+  menuGroupSummary: (mode, leadName, allowHandoff, maxHops) =>
+    [
+      `• 路由模式：**${mode}**`,
+      `• 主控机器人：**${leadName ?? '未设置'}**`,
+      `• 机器人互 @ 接力：${allowHandoff ? `✅ 开启（上限 ${maxHops} 跳）` : '⏸️ 关闭'}`
+    ].join('\n'),
+  menuLeadPickerTitle: (groupTitle) => `⭐ **选择「${groupTitle}」的主控机器人**`,
+  menuBtnOpen: '🎛 打开控制菜单',
+  menuBtnBack: '⬅️ 返回主菜单',
+  menuBtnChats: '💬 切换会话',
+  menuBtnNew: '✨ 新建会话',
+  menuBtnHome: '🏠 主聊天',
+  menuBtnSync: (on) => (on ? '🔄 双向同步：开' : '⏸️ 双向同步：关'),
+  menuBtnStatus: '📊 绑定状态',
+  menuBtnLang: '🌐 English',
+  menuBtnHelp: '❓ 帮助',
+  menuBtnId: '🆔 查看 ID',
+  menuBtnRefresh: '🔄 刷新菜单',
+  menuBtnGroupBots: '🤖 群机器人阵容',
+  menuBtnModeMention: '@提及路由',
+  menuBtnModeLead: '主控调度',
+  menuBtnModeBroadcast: '全员广播',
+  menuBtnPickLead: '⭐ 设置主控 Bot',
+  menuBtnClearLead: '🚫 清除主控 Bot',
+  menuBtnHandoff: (on) => (on ? '🔗 互@接力：开' : '⏸️ 互@接力：关'),
+  menuBtnHopsLabel: (hops) => `接力上限：${hops} 跳`,
+  menuBtnStop: '🛑 急停当前接力',
+  menuToastLangSwitched: '已切换语言为简体中文',
+  menuToastHandoff: (on) => `机器人互 @ 接力已${on ? '开启' : '关闭'}`,
+  menuToastHops: (hops) => `最大接力跳数已设为 ${hops}`,
+  menuToastRefreshed: '菜单已刷新'
 }
 
 export function getWorkerStrings(locale: ResolvedLocale): WorkerStrings {

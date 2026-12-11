@@ -1040,7 +1040,18 @@ export class BridgeEngine {
       const statusLine = authorized
         ? ws.startAuthorized(binding.orcaBotName, binding.orcaAgent, binding.mirrorOrcaToTelegram)
         : ws.startUnauthorized(String(userId ?? 'unknown'))
-      await this.replyWithToken(binding, message.chat.id, statusLine, message.message_id, message.message_thread_id)
+      const token = await this.orca.secrets.get(tokenSecretKey(binding.id))
+      if (token) {
+        await this.telegram.sendMessage(token, {
+          chatId: message.chat.id,
+          text: statusLine,
+          replyToMessageId: message.message_id,
+          messageThreadId: message.message_thread_id,
+          replyMarkup: authorized
+            ? { inline_keyboard: [[{ text: ws.menuBtnOpen, callback_data: 'm:main' }]] }
+            : undefined
+        }).catch(() => {})
+      }
       return true
     }
 
@@ -1049,13 +1060,16 @@ export class BridgeEngine {
         return true
       }
       const ws = getWorkerStrings(this.getLocale())
-      await this.replyWithToken(
-        binding,
-        message.chat.id,
-        ws.helpText(binding.orcaBotName),
-        message.message_id,
-        message.message_thread_id
-      )
+      const token = await this.orca.secrets.get(tokenSecretKey(binding.id))
+      if (token) {
+        await this.telegram.sendMessage(token, {
+          chatId: message.chat.id,
+          text: ws.helpText(binding.orcaBotName),
+          replyToMessageId: message.message_id,
+          messageThreadId: message.message_thread_id,
+          replyMarkup: { inline_keyboard: [[{ text: ws.menuBtnOpen, callback_data: 'm:main' }]] }
+        }).catch(() => {})
+      }
       return true
     }
 
@@ -1083,6 +1097,10 @@ export class BridgeEngine {
       const ws = getWorkerStrings(this.getLocale())
       const parts = text.split(/\s+/)
       const cmd = parts[0].split('@')[0].toLowerCase()
+      if (cmd === '/menu') {
+        await this.sendMainMenu(binding, message.chat.id, 'private', message.message_id, message.message_thread_id)
+        return
+      }
       if (cmd === '/status') {
         const target = await this.resolveTargetChatId(binding, message.chat.id)
         await this.replyWithToken(
@@ -1362,6 +1380,12 @@ export class BridgeEngine {
     const ws = getWorkerStrings(this.getLocale())
     const parts = text.split(/\s+/)
     const cmd = parts[0].split('@')[0].toLowerCase()
+
+    if (cmd === '/menu') {
+      const targetBot = this.resolveCommandTargetBot(parts[0], responder) ?? responder
+      await this.sendMainMenu(targetBot, group.chatId, group.type, message.message_id, message.message_thread_id)
+      return true
+    }
 
     if (cmd === '/bots') {
       const members = this.bindings.filter(
@@ -1927,10 +1951,161 @@ export class BridgeEngine {
       if (navRow.length > 0) keyboard.push(navRow)
     }
 
+    // Back to Main Menu row
+    keyboard.push([{ text: ws.menuBtnBack, callback_data: 'm:main' }])
+
     return {
       text: lines.join('\n'),
       replyMarkup: { inline_keyboard: keyboard }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Interactive Control Menus (/menu for DM and Multi-Bot Group)
+  // ---------------------------------------------------------------------------
+
+  private async buildDmMenuView(
+    binding: BotBinding,
+    telegramChatId: number
+  ): Promise<{ text: string; replyMarkup: TelegramInlineKeyboardMarkup }> {
+    const locale = this.getLocale()
+    const ws = getWorkerStrings(locale)
+    const targetId = await this.resolveTargetChatId(binding, telegramChatId)
+    const activeChat =
+      binding.chatTargetMode === 'home'
+        ? 'Home Chat'
+        : binding.activeChatTitle || (targetId ? targetId.slice(0, 8) : ws.menuBtnNew)
+    const langLabel = locale === 'zh' ? '简体中文' : 'English'
+
+    const text = [
+      ws.menuDmTitle(binding.orcaBotName, binding.orcaAgent),
+      '',
+      ws.menuDmSummary(activeChat, binding.mirrorOrcaToTelegram, langLabel)
+    ].join('\n')
+
+    const keyboard: TelegramInlineKeyboardButton[][] = [
+      [
+        { text: ws.menuBtnChats, callback_data: 'm:chats' },
+        { text: ws.menuBtnNew, callback_data: 'c:n' }
+      ],
+      [
+        { text: ws.menuBtnHome, callback_data: 'm:home' },
+        { text: ws.menuBtnSync(binding.mirrorOrcaToTelegram), callback_data: 'm:sync' }
+      ],
+      [
+        { text: ws.menuBtnStatus, callback_data: 'm:status' },
+        { text: ws.menuBtnLang, callback_data: 'm:lang' }
+      ],
+      [
+        { text: ws.menuBtnHelp, callback_data: 'm:help' },
+        { text: ws.menuBtnId, callback_data: 'm:id' }
+      ],
+      [{ text: ws.menuBtnRefresh, callback_data: 'm:main' }]
+    ]
+
+    return { text, replyMarkup: { inline_keyboard: keyboard } }
+  }
+
+  private buildGroupMenuView(
+    group: GroupConfig
+  ): { text: string; replyMarkup: TelegramInlineKeyboardMarkup } {
+    const ws = getWorkerStrings(this.getLocale())
+    const lead = this.bindings.find((b) => b.id === group.leadBindingId)
+    const memberCount =
+      group.memberBindingIds.length > 0
+        ? group.memberBindingIds.length
+        : this.bindings.filter((b) => b.enabled && b.hasToken).length
+
+    const text = [
+      ws.menuGroupTitle(group.title, memberCount),
+      '',
+      ws.menuGroupSummary(group.mode, lead?.orcaBotName ?? null, group.allowBotToBotMentions, group.maxBotHops)
+    ].join('\n')
+
+    const modeMark = (m: GroupMode, label: string) => (group.mode === m ? `✅ ${label}` : label)
+
+    const keyboard: TelegramInlineKeyboardButton[][] = [
+      [
+        { text: ws.menuBtnGroupBots, callback_data: 'g:bots' },
+        { text: ws.menuBtnChats, callback_data: 'm:chats' }
+      ],
+      [
+        { text: modeMark('mention', ws.menuBtnModeMention), callback_data: 'g:mode:mention' },
+        { text: modeMark('lead', ws.menuBtnModeLead), callback_data: 'g:mode:lead' },
+        { text: modeMark('broadcast', ws.menuBtnModeBroadcast), callback_data: 'g:mode:broadcast' }
+      ],
+      [
+        { text: ws.menuBtnPickLead, callback_data: 'g:leadmenu' },
+        { text: ws.menuBtnHandoff(group.allowBotToBotMentions), callback_data: 'g:handoff' }
+      ],
+      [
+        { text: '➖', callback_data: 'g:hops:-1' },
+        { text: ws.menuBtnHopsLabel(group.maxBotHops), callback_data: 'g:noop' },
+        { text: '➕', callback_data: 'g:hops:+1' }
+      ],
+      [
+        { text: ws.menuBtnStop, callback_data: 'g:stop' },
+        { text: ws.menuBtnLang, callback_data: 'm:lang' }
+      ],
+      [{ text: ws.menuBtnRefresh, callback_data: 'm:main' }]
+    ]
+
+    return { text, replyMarkup: { inline_keyboard: keyboard } }
+  }
+
+  private buildGroupLeadPickerView(
+    group: GroupConfig
+  ): { text: string; replyMarkup: TelegramInlineKeyboardMarkup } {
+    const ws = getWorkerStrings(this.getLocale())
+    const members = this.bindings.filter(
+      (b) => b.enabled && (group.memberBindingIds.length === 0 || group.memberBindingIds.includes(b.id))
+    )
+    const keyboard: TelegramInlineKeyboardButton[][] = members.map((b) => {
+      const active = group.leadBindingId === b.id ? '✅ ' : ''
+      const handle = b.telegramUsername ? ` (@${b.telegramUsername})` : ''
+      return [{ text: `${active}⭐ ${b.orcaBotName}${handle}`, callback_data: `g:lead:${b.id}` }]
+    })
+    keyboard.push([
+      { text: ws.menuBtnClearLead, callback_data: 'g:lead:none' },
+      { text: ws.menuBtnBack, callback_data: 'm:main' }
+    ])
+    return {
+      text: ws.menuLeadPickerTitle(group.title),
+      replyMarkup: { inline_keyboard: keyboard }
+    }
+  }
+
+  private async buildMainMenuView(
+    binding: BotBinding,
+    telegramChatId: number,
+    chatType: TelegramMessage['chat']['type']
+  ): Promise<{ text: string; replyMarkup: TelegramInlineKeyboardMarkup }> {
+    if (chatType === 'group' || chatType === 'supergroup') {
+      const group = this.groups.find((g) => g.chatId === telegramChatId)
+      if (group) {
+        return this.buildGroupMenuView(group)
+      }
+    }
+    return this.buildDmMenuView(binding, telegramChatId)
+  }
+
+  private async sendMainMenu(
+    binding: BotBinding,
+    telegramChatId: number,
+    chatType: TelegramMessage['chat']['type'],
+    replyToMessageId?: number,
+    messageThreadId?: number
+  ): Promise<void> {
+    const token = await this.orca.secrets.get(tokenSecretKey(binding.id))
+    if (!token) return
+    const view = await this.buildMainMenuView(binding, telegramChatId, chatType)
+    await this.telegram.sendMessage(token, {
+      chatId: telegramChatId,
+      text: view.text,
+      replyToMessageId,
+      messageThreadId,
+      replyMarkup: view.replyMarkup
+    })
   }
 
   private async sendChatPicker(
@@ -2049,46 +2224,223 @@ export class BridgeEngine {
     }
 
     const data = (query.data ?? '').trim()
+    const editCurrent = async (text: string, replyMarkup?: TelegramInlineKeyboardMarkup) => {
+      if (!query.message) return
+      await this.telegram
+        .editMessageText(token, {
+          chatId,
+          messageId: query.message.message_id,
+          text,
+          replyMarkup
+        })
+        .catch(() => {})
+    }
+    const toast = async (text?: string, showAlert = false) => {
+      await this.telegram
+        .answerCallbackQuery(token, { callbackQueryId: query.id, text, showAlert })
+        .catch(() => {})
+    }
+
     try {
+      // --- Main Menu & DM Controls ---
+      if (data === 'm:main') {
+        const view = await this.buildMainMenuView(binding, chatId, chatType)
+        await toast(ws.menuToastRefreshed)
+        await editCurrent(view.text, view.replyMarkup)
+        return
+      }
+
+      if (data === 'm:chats') {
+        const view = await this.buildChatPickerView(binding, chatId, 0)
+        await toast()
+        await editCurrent(view.text, view.replyMarkup)
+        return
+      }
+
+      if (data === 'm:home') {
+        const switched = await this.applyChatSwitch(binding, chatId, { mode: 'home' })
+        await toast(ws.chatSwitchToast(switched.title))
+        const view = await this.buildMainMenuView(binding, chatId, chatType)
+        await editCurrent(view.text, view.replyMarkup)
+        return
+      }
+
+      if (data === 'm:sync') {
+        binding.mirrorOrcaToTelegram = !binding.mirrorOrcaToTelegram
+        await this.saveBindings()
+        this.broadcastState()
+        await toast(ws.syncToggled(binding.mirrorOrcaToTelegram))
+        const view = await this.buildMainMenuView(binding, chatId, chatType)
+        await editCurrent(view.text, view.replyMarkup)
+        return
+      }
+
+      if (data === 'm:lang') {
+        const nextLang = this.getLocale() === 'zh' ? 'en' : 'zh'
+        await this.setLanguage(nextLang)
+        const nextWs = getWorkerStrings(this.getLocale())
+        await toast(nextWs.menuToastLangSwitched)
+        const view = await this.buildMainMenuView(binding, chatId, chatType)
+        await editCurrent(view.text, view.replyMarkup)
+        return
+      }
+
+      if (data === 'm:status') {
+        const target = await this.resolveTargetChatId(binding, chatId)
+        const text = ws.dmStatus(
+          binding.orcaBotName,
+          binding.orcaAgent,
+          binding.chatTargetMode === 'home',
+          target,
+          binding.mirrorOrcaToTelegram
+        )
+        await toast()
+        await editCurrent(text, { inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]] })
+        return
+      }
+
+      if (data === 'm:help') {
+        await toast()
+        await editCurrent(ws.helpText(binding.orcaBotName), {
+          inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]]
+        })
+        return
+      }
+
+      if (data === 'm:id') {
+        await toast()
+        await editCurrent(`User ID: \`${userId}\`\nChat ID: \`${chatId}\`\nChat Type: \`${chatType}\``, {
+          inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]]
+        })
+        return
+      }
+
+      // --- Multi-Bot Group Menu Controls ---
+      if (data.startsWith('g:')) {
+        const group = this.groups.find((g) => g.chatId === chatId)
+        if (!group) {
+          await toast()
+          return
+        }
+
+        if (data === 'g:noop') {
+          await toast()
+          return
+        }
+
+        if (data === 'g:bots') {
+          const members = this.bindings.filter(
+            (b) => b.enabled && (group.memberBindingIds.length === 0 || group.memberBindingIds.includes(b.id))
+          )
+          const lines = [
+            ws.groupBotsHeader(group.title, members.length),
+            ...members.map((b) => {
+              const handle = b.telegramUsername ? `@${b.telegramUsername}` : '(no username)'
+              const leadTag = group.leadBindingId === b.id ? ws.groupLeadStar : ''
+              return `• ${b.orcaBotName} (${handle}) [${b.orcaAgent}]${leadTag}`
+            }),
+            '',
+            ws.groupBotsFooter(group.mode, group.allowBotToBotMentions, group.maxBotHops)
+          ]
+          await toast()
+          await editCurrent(lines.join('\n'), {
+            inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]]
+          })
+          return
+        }
+
+        if (data.startsWith('g:mode:')) {
+          const mode = data.slice(7)
+          if (mode === 'mention' || mode === 'lead' || mode === 'broadcast') {
+            group.mode = mode
+            await this.saveGroups()
+            this.broadcastState()
+            await toast(ws.groupModeUpdated(mode))
+            const view = this.buildGroupMenuView(group)
+            await editCurrent(view.text, view.replyMarkup)
+          }
+          return
+        }
+
+        if (data === 'g:leadmenu') {
+          await toast()
+          const view = this.buildGroupLeadPickerView(group)
+          await editCurrent(view.text, view.replyMarkup)
+          return
+        }
+
+        if (data.startsWith('g:lead:')) {
+          const target = data.slice(7)
+          if (target === 'none') {
+            group.leadBindingId = null
+            await this.saveGroups()
+            this.broadcastState()
+            await toast(ws.groupLeadCleared)
+          } else {
+            const match = this.bindings.find((b) => b.id === target)
+            if (match) {
+              group.leadBindingId = match.id
+              if (group.mode === 'mention') group.mode = 'lead'
+              await this.saveGroups()
+              this.broadcastState()
+              await toast(ws.groupLeadUpdated(match.orcaBotName, group.mode))
+            }
+          }
+          const view = this.buildGroupMenuView(group)
+          await editCurrent(view.text, view.replyMarkup)
+          return
+        }
+
+        if (data === 'g:handoff') {
+          group.allowBotToBotMentions = !group.allowBotToBotMentions
+          await this.saveGroups()
+          this.broadcastState()
+          await toast(ws.menuToastHandoff(group.allowBotToBotMentions))
+          const view = this.buildGroupMenuView(group)
+          await editCurrent(view.text, view.replyMarkup)
+          return
+        }
+
+        if (data === 'g:hops:-1' || data === 'g:hops:+1') {
+          const delta = data.endsWith('+1') ? 1 : -1
+          group.maxBotHops = Math.max(0, Math.min(8, group.maxBotHops + delta))
+          await this.saveGroups()
+          this.broadcastState()
+          await toast(ws.menuToastHops(group.maxBotHops))
+          const view = this.buildGroupMenuView(group)
+          await editCurrent(view.text, view.replyMarkup)
+          return
+        }
+
+        if (data === 'g:stop') {
+          this.cancelGroupTurn(group.chatId)
+          await toast(ws.groupStopped)
+          return
+        }
+      }
+
+      // --- Chat Picker Controls ---
       if (data === 'c:h') {
         const switched = await this.applyChatSwitch(binding, chatId, { mode: 'home' })
-        await this.telegram.answerCallbackQuery(token, {
-          callbackQueryId: query.id,
-          text: ws.chatSwitchToast(switched.title)
-        }).catch(() => {})
-        if (query.message) {
-          const view = await this.buildChatPickerView(binding, chatId, 0)
-          await this.telegram.editMessageText(token, {
-            chatId,
-            messageId: query.message.message_id,
-            text: view.text,
-            replyMarkup: view.replyMarkup
-          }).catch(() => {})
-        }
+        await toast(ws.chatSwitchToast(switched.title))
+        const view = await this.buildChatPickerView(binding, chatId, 0)
+        await editCurrent(view.text, view.replyMarkup)
         return
       }
 
       if (data === 'c:n') {
         await this.applyChatSwitch(binding, chatId, { mode: 'new' })
-        await this.telegram.answerCallbackQuery(token, {
-          callbackQueryId: query.id,
-          text: ws.chatSwitchToast(ws.chatsBtnNew)
-        }).catch(() => {})
+        await toast(ws.chatSwitchToast(ws.chatsBtnNew))
         await this.replyWithToken(binding, chatId, ws.switchedToNew, query.message?.message_id, query.message?.message_thread_id)
         return
       }
 
       if (data.startsWith('c:p:')) {
         const page = Number(data.slice(4))
-        await this.telegram.answerCallbackQuery(token, { callbackQueryId: query.id }).catch(() => {})
-        if (query.message && Number.isInteger(page)) {
+        await toast()
+        if (Number.isInteger(page)) {
           const view = await this.buildChatPickerView(binding, chatId, page)
-          await this.telegram.editMessageText(token, {
-            chatId,
-            messageId: query.message.message_id,
-            text: view.text,
-            replyMarkup: view.replyMarkup
-          }).catch(() => {})
+          await editCurrent(view.text, view.replyMarkup)
         }
         return
       }
@@ -2098,11 +2450,7 @@ export class BridgeEngine {
         const chats = await this.getSortedActiveChats(binding.orcaBotName)
         const matched = chats.find((c) => c.id === targetId || c.id.startsWith(targetId))
         if (!matched) {
-          await this.telegram.answerCallbackQuery(token, {
-            callbackQueryId: query.id,
-            text: ws.chatNotFound(targetId.slice(0, 8)),
-            showAlert: true
-          }).catch(() => {})
+          await toast(ws.chatNotFound(targetId.slice(0, 8)), true)
           return
         }
         const switched = await this.applyChatSwitch(binding, chatId, {
@@ -2110,30 +2458,16 @@ export class BridgeEngine {
           chatId: matched.id,
           chatTitle: matched.title
         })
-        await this.telegram.answerCallbackQuery(token, {
-          callbackQueryId: query.id,
-          text: ws.chatSwitchToast(switched.title.slice(0, 60))
-        }).catch(() => {})
-        if (query.message) {
-          const idx = chats.findIndex((c) => c.id === matched.id)
-          const page = idx >= 0 ? Math.floor(idx / 8) : 0
-          const view = await this.buildChatPickerView(binding, chatId, page)
-          await this.telegram.editMessageText(token, {
-            chatId,
-            messageId: query.message.message_id,
-            text: view.text,
-            replyMarkup: view.replyMarkup
-          }).catch(() => {})
-        }
+        await toast(ws.chatSwitchToast(switched.title.slice(0, 60)))
+        const idx = chats.findIndex((c) => c.id === matched.id)
+        const page = idx >= 0 ? Math.floor(idx / 8) : 0
+        const view = await this.buildChatPickerView(binding, chatId, page)
+        await editCurrent(view.text, view.replyMarkup)
         return
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      await this.telegram.answerCallbackQuery(token, {
-        callbackQueryId: query.id,
-        text: msg.slice(0, 180),
-        showAlert: true
-      }).catch(() => {})
+      await toast(msg.slice(0, 180), true)
     }
   }
 

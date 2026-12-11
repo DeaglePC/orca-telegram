@@ -110,6 +110,7 @@ Full LLM Markdown converted cleanly to Telegram HTML: headings, bold, italic, st
 | **🔀 3 Group Routing Modes** | Switch live via UI or `/mode`: **`mention`** (`@username` / `@OrcaBotName` / reply / `@all`), **`lead`** (designated Lead Bot handles unmentioned messages), or **`broadcast`** (all bots respond). |
 | **🔗 Bot-to-Bot `@mention` Handoffs** | When Bot A replies `"Draft ready! @designer_bot please create a cover"`, Bot B wakes automatically with Bot A's message in context and replies under its own Telegram identity — guarded by `maxBotHops` and `/stop`. |
 | **🔄 Bidirectional Sync (Orca ↔ TG)** | Works in both directions: Telegram → Orca → Telegram, plus live Orca → Telegram mirroring when you type in Orca Desktop/Mobile or when an automation posts into Home Chat (with `EchoSuppressor` + chat-switch watermark guard). |
+| **🎛 Interactive Button Menus (`/menu`)** | Open a rich multi-button control dashboard right inside Telegram DMs and Groups: switch chats, start `/new` or return to Home, toggle bidirectional sync, pick group routing modes & Lead Bot, adjust anti-loop max hops, stop handoffs, or flip `EN / 中文` — all via inline buttons with zero typing. |
 | **💬 Session Switching (`/chats`, `/use`, `/new`, `/home`)** | Share context with your bot's **Home Chat**, list & switch between any existing Orca chats via **interactive Telegram inline buttons** (`/chats`) or `/use <#|id|keyword>`, spin up a fresh chat with `/new`, or switch right inside the Orca sidebar panel. |
 | **🎨 Rich Telegram Formatting** | Converts LLM Markdown into clean Telegram HTML (`parse_mode: "HTML"`): headings, bold, italic (CJK-aware), strikethrough, blockquotes, syntax-highlighted fenced code blocks, clickable links, clean `file://` path badges, and **card-style tables** that never misalign on mobile. |
 | **📎 Media & File Transfers** | Downloads photos & documents sent from Telegram and passes local paths to your Orca Bot; bots can send local images/files back by outputting `[telegram-file:/abs/path]`. |
@@ -255,6 +256,7 @@ You:              @xwriter_bot Draft a sharp 3-point post on local AI agents,
 | `/mode mention\|lead\|broadcast` | Group | Switch group routing mode on the fly |
 | `/lead @bot\|none` | Group | Set or clear the group's default Lead Bot |
 | `/sync on\|off` | DM | Toggle real-time **Orca → Telegram** mirroring for this bot |
+| `/menu` | DM / Group | Open the interactive multi-button control menu (sessions, sync, group mode, lead bot, hops, language) |
 | `/chats` | DM / Group | List this bot's active Orca chats with clickable inline buttons to switch sessions (supports pagination) |
 | `/use <\#\|id\|keyword>` | DM / Group | Jump directly to a specific Orca chat by number, ID prefix, or title keyword (also accepts `home` / `new`) |
 | `/new` | DM | Start a fresh dedicated Orca chat session on your next message |

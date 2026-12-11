@@ -110,6 +110,7 @@ Telegram 官方禁止机器人互相读取消息；本插件通过**本地群聊
 | **🔀 3 种群聊路由模式** | 支持面板或 `/mode` 实时切换：**`mention`**（仅被 `@用户名` / `@OrcaBot名` / 回复 / `@all` 时响应）、**`lead`**（未 `@` 时由指定主控 Bot 调度）、**`broadcast`**（全员群聊）。 |
 | **🔗 机器人互 `@` 接力协作** | Bot A 回复中写「初稿好了，请 `@vdesigner_bot` 配图」→ 本地总线自动携带上下文唤醒 Bot B，由 Bot B 用自己的 Telegram 身份发回群里；支持 `maxBotHops` 跳数上限与 `/stop` 一键急停。 |
 | **🔄 双向实时同步（Orca ↔ TG）** | 既支持 Telegram → Orca → Telegram，也监听 `agent.status.changed` 与定时检查，把 Orca 桌面端/定时任务产生的新回复自动同步到 Telegram（内置 `EchoSuppressor` 防回环 + 切换会话水位线保护）。 |
+| **🎛 可视化交互按钮菜单（`/menu`）** | 在 Telegram 私聊和群聊里直接弹出多按钮控制面板：一键切换会话、新建/回主聊天、开关双向同步、切换群路由模式、点选主控 Bot、增减接力跳数、急停接力与实时切换中英文，全程点按钮不用手敲命令。 |
 | **💬 自由切换会话（`/chats`、`/use`、`/new`、`/home`）** | 默认共享 Bot 的 **Home Chat**；发 `/chats` 直接弹出**可点击的 Telegram 内联按钮列表**一键切换任意历史会话（支持翻页），也支持 `/use <编号\|ID\|关键词>` 秒切、`/new` 新建独立会话、`/home` 切回主聊天，并在 Orca 侧边栏同样支持下拉切换。 |
 | **🎨 Telegram 富文本 & 卡片表格** | 内置 `Markdown → Telegram HTML` 引擎：支持标题、加粗、中文标点兼容斜体、删除线、引用块、带复制按钮的语法高亮代码块、可点击超链接、干净的本地 `file://` 路径渲染，以及**移动端友好的卡片式表格渲染**。 |
 | **📎 双向图片与文件收发** | 自动下载 Telegram 发来的图片/文档并把本地路径交给 Orca Bot；Bot 回复中输出 `[telegram-file:/绝对路径]` 即可把本地图片或文件直接发回 Telegram。 |
@@ -255,6 +256,7 @@ orca plugin open DeaglePC.telegram-bridge --panel telegram-bridge
 | `/mode mention\|lead\|broadcast` | 群聊 | 实时切换群聊路由模式 |
 | `/lead @bot\|none` | 群聊 | 设置或清除群聊主控机器人 |
 | `/sync on\|off` | 私聊 | 开启或关闭 **Orca → Telegram** 双向实时同步 |
+| `/menu` | 私聊 / 群聊 | 打开可视化多按钮控制面板（切会话、开关同步、群模式、选主控、调跳数、切语言） |
 | `/chats` | 私聊 / 群聊 | 列出该 Bot 的全部活动 Orca 会话，并附带可点击的内联按钮一键切换（支持翻页） |
 | `/use <编号\|ID\|关键词>` | 私聊 / 群聊 | 按列表编号、ID 前缀或标题关键词秒切会话（也支持 `/use home`、`/use new`） |
 | `/new` | 私聊 | 切换到新会话（下一条消息将在 Orca 中为本次对话创建独立聊天） |
