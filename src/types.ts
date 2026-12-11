@@ -45,6 +45,7 @@ export interface BotBinding {
   telegramFirstName: string | null
   chatTargetMode: ChatTargetMode
   targetChatId: string | null
+  activeChatTitle?: string | null
   dmTelegramChatId: number | null
   mirrorOrcaToTelegram: boolean
   lastUpdateOffset: number

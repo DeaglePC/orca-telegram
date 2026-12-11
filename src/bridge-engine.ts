@@ -25,7 +25,14 @@ import type {
 } from './types'
 import { DEFAULT_BRIDGE_SETTINGS } from './types'
 import { getWorkerStrings, resolveLocale } from './i18n'
-import type { TelegramApiAdapter, TelegramMessage, TelegramUpdate } from './telegram-api'
+import type {
+  TelegramApiAdapter,
+  TelegramCallbackQuery,
+  TelegramInlineKeyboardButton,
+  TelegramInlineKeyboardMarkup,
+  TelegramMessage,
+  TelegramUpdate
+} from './telegram-api'
 import { HttpTelegramClient } from './telegram-api'
 import type { OrcaCliAdapter } from './orca-cli'
 import { ExecOrcaCliAdapter } from './orca-cli'
@@ -459,10 +466,20 @@ export class BridgeEngine {
 
     const matchedOrcaBot = this.orcaBots.find((b) => b.id === input.orcaBotId || b.name === input.orcaBotName)
     const chatTargetMode: ChatTargetMode = input.chatTargetMode ?? existing?.chatTargetMode ?? 'home'
-    const resolvedTargetChatId =
+    let resolvedTargetChatId =
       input.targetChatId !== undefined
         ? input.targetChatId
         : existing?.targetChatId ?? matchedOrcaBot?.homeChatId ?? null
+    let activeChatTitle = existing?.activeChatTitle ?? (chatTargetMode === 'home' ? 'Home' : null)
+
+    if (chatTargetMode === 'home' && existing?.chatTargetMode !== 'home') {
+      resolvedTargetChatId = matchedOrcaBot?.homeChatId ?? null
+      activeChatTitle = 'Home'
+      if (existing?.dmTelegramChatId !== null && existing?.dmTelegramChatId !== undefined) {
+        delete this.dedicatedChats[`${id}:${existing.dmTelegramChatId}`]
+        await this.saveDedicatedChats()
+      }
+    }
 
     const binding: BotBinding = {
       id,
@@ -476,6 +493,7 @@ export class BridgeEngine {
       telegramFirstName,
       chatTargetMode,
       targetChatId: resolvedTargetChatId,
+      activeChatTitle,
       dmTelegramChatId:
         input.dmTelegramChatId !== undefined ? input.dmTelegramChatId : existing?.dmTelegramChatId ?? null,
       mirrorOrcaToTelegram:
@@ -521,6 +539,18 @@ export class BridgeEngine {
 
     await this.updateStatusBar()
     this.broadcastState()
+    return binding
+  }
+
+  async switchBindingChat(input: {
+    bindingId: string
+    mode: 'home' | 'dedicated' | 'new'
+    chatId?: string | null
+    chatTitle?: string | null
+  }): Promise<BotBinding> {
+    const binding = this.bindings.find((b) => b.id === input.bindingId)
+    if (!binding) throw new Error(`Binding not found: ${input.bindingId}`)
+    await this.applyChatSwitch(binding, binding.dmTelegramChatId ?? undefined, input)
     return binding
   }
 
@@ -778,7 +808,7 @@ export class BridgeEngine {
           {
             offset: binding.lastUpdateOffset > 0 ? binding.lastUpdateOffset : undefined,
             timeout: this.settings.pollTimeoutSec,
-            allowedUpdates: ['message']
+            allowedUpdates: ['message', 'callback_query']
           },
           signal
         )
@@ -848,11 +878,16 @@ export class BridgeEngine {
   // ---------------------------------------------------------------------------
 
   async processUpdate(bindingId: string, update: TelegramUpdate): Promise<void> {
-    const message = update.message
-    if (!message) return
-
     const binding = this.bindings.find((b) => b.id === bindingId)
     if (!binding || !binding.enabled) return
+
+    if (update.callback_query) {
+      await this.handleCallbackQuery(binding, update.callback_query)
+      return
+    }
+
+    const message = update.message
+    if (!message) return
 
     // Update group membership even on join/leave service messages
     if (message.chat.type === 'group' || message.chat.type === 'supergroup') {
@@ -1079,19 +1114,22 @@ export class BridgeEngine {
           return
         }
       }
+      if (cmd === '/chats' || cmd === '/sessions') {
+        await this.sendChatPicker(binding, message.chat.id, 0, message.message_id, message.message_thread_id)
+        return
+      }
+      if (cmd === '/use' || cmd === '/switch') {
+        const query = text.slice(parts[0].length).trim()
+        await this.handleUseChatCommand(binding, message.chat.id, query, message.message_id, message.message_thread_id)
+        return
+      }
       if (cmd === '/new') {
-        const key = `${binding.id}:${message.chat.id}`
-        delete this.dedicatedChats[key]
-        binding.chatTargetMode = 'dedicated'
-        await Promise.all([this.saveDedicatedChats(), this.saveBindings()])
-        this.broadcastState()
+        await this.applyChatSwitch(binding, message.chat.id, { mode: 'new' })
         await this.replyWithToken(binding, message.chat.id, ws.switchedToNew, message.message_id)
         return
       }
       if (cmd === '/home') {
-        binding.chatTargetMode = 'home'
-        await this.saveBindings()
-        this.broadcastState()
+        await this.applyChatSwitch(binding, message.chat.id, { mode: 'home' })
         await this.replyWithToken(
           binding,
           message.chat.id,
@@ -1423,6 +1461,21 @@ export class BridgeEngine {
       return true
     }
 
+    if (cmd === '/chats' || cmd === '/sessions') {
+      const targetBot = this.resolveCommandTargetBot(parts[0], responder)
+      if (!targetBot) return true
+      await this.sendChatPicker(targetBot, group.chatId, 0, message.message_id, message.message_thread_id)
+      return true
+    }
+
+    if (cmd === '/use' || cmd === '/switch') {
+      const targetBot = this.resolveCommandTargetBot(parts[0], responder)
+      if (!targetBot) return true
+      const query = text.slice(parts[0].length).trim()
+      await this.handleUseChatCommand(targetBot, group.chatId, query, message.message_id, message.message_thread_id)
+      return true
+    }
+
     if (cmd === '/status') {
       const lead = this.bindings.find((b) => b.id === group.leadBindingId)
       await this.replyWithToken(
@@ -1723,14 +1776,378 @@ export class BridgeEngine {
   }
 
   // ---------------------------------------------------------------------------
+  // Session Switching (/chats, /use, Inline Keyboard Callback Queries)
+  // ---------------------------------------------------------------------------
+
+  private resolveCommandTargetBot(cmdToken: string, fallback: BotBinding): BotBinding | null {
+    const atIdx = cmdToken.indexOf('@')
+    if (atIdx < 0) return fallback
+    const handle = cmdToken.slice(atIdx + 1).toLowerCase()
+    const match = this.bindings.find(
+      (b) => b.enabled && (b.telegramUsername?.toLowerCase() === handle || b.orcaBotName.toLowerCase() === handle)
+    )
+    return match ?? fallback
+  }
+
+  private async getSortedActiveChats(botName: string): Promise<OrcaChatInfo[]> {
+    const chats = await this.orcaCli.listBotChats(botName)
+    return chats
+      .filter((c) => !c.closed)
+      .sort((a, b) => {
+        if (a.home !== b.home) return a.home ? -1 : 1
+        return (b.lastActivityAt || 0) - (a.lastActivityAt || 0)
+      })
+  }
+
+  private async applyChatSwitch(
+    binding: BotBinding,
+    telegramChatId: number | undefined,
+    target: { mode: 'home' | 'dedicated' | 'new'; chatId?: string | null; chatTitle?: string | null }
+  ): Promise<{ title: string; isHome: boolean }> {
+    const clearDedicatedKeys = () => {
+      if (telegramChatId !== undefined) {
+        delete this.dedicatedChats[`${binding.id}:${telegramChatId}`]
+      }
+      if (binding.dmTelegramChatId !== null) {
+        delete this.dedicatedChats[`${binding.id}:${binding.dmTelegramChatId}`]
+      }
+    }
+
+    if (target.mode === 'home') {
+      clearDedicatedKeys()
+      let homeId = this.orcaBots.find((b) => b.id === binding.orcaBotId || b.name === binding.orcaBotName)?.homeChatId ?? null
+      if (!homeId) {
+        try {
+          const chats = await this.getSortedActiveChats(binding.orcaBotName)
+          homeId = chats.find((c) => c.home)?.id ?? chats[0]?.id ?? null
+        } catch {
+          // ignore
+        }
+      }
+      binding.chatTargetMode = 'home'
+      binding.targetChatId = homeId
+      binding.activeChatTitle = 'Home'
+      await Promise.all([this.saveDedicatedChats(), this.saveBindings()])
+      this.broadcastState()
+      return { title: 'Home', isHome: true }
+    }
+
+    if (target.mode === 'new') {
+      clearDedicatedKeys()
+      binding.chatTargetMode = 'dedicated'
+      binding.targetChatId = null
+      binding.activeChatTitle = null
+      await Promise.all([this.saveDedicatedChats(), this.saveBindings()])
+      this.broadcastState()
+      return { title: 'New Chat', isHome: false }
+    }
+
+    const chatId = (target.chatId ?? '').trim()
+    if (!chatId) {
+      throw new Error('Target chatId is required when switching to a specific chat')
+    }
+    const title = (target.chatTitle ?? '').trim() || chatId.slice(0, 8)
+    binding.chatTargetMode = 'dedicated'
+    binding.targetChatId = chatId
+    binding.activeChatTitle = title
+    if (telegramChatId !== undefined) {
+      this.dedicatedChats[`${binding.id}:${telegramChatId}`] = chatId
+    }
+    if (binding.dmTelegramChatId !== null && (telegramChatId === undefined || telegramChatId === binding.dmTelegramChatId)) {
+      this.dedicatedChats[`${binding.id}:${binding.dmTelegramChatId}`] = chatId
+    }
+    await Promise.all([this.saveDedicatedChats(), this.saveBindings()])
+    await this.recordActivity({
+      direction: 'system',
+      botName: binding.orcaBotName,
+      chatLabel: title.slice(0, 40),
+      summary: `Switched active Orca chat to "${title}"`,
+      status: 'ok'
+    })
+    this.broadcastState()
+    return { title, isHome: false }
+  }
+
+  private async buildChatPickerView(
+    binding: BotBinding,
+    telegramChatId: number,
+    page: number
+  ): Promise<{ text: string; replyMarkup?: TelegramInlineKeyboardMarkup }> {
+    const ws = getWorkerStrings(this.getLocale())
+    const chats = await this.getSortedActiveChats(binding.orcaBotName)
+    if (chats.length === 0) {
+      return { text: ws.chatsEmpty(binding.orcaBotName) }
+    }
+
+    const currentChatId = await this.resolveTargetChatId(binding, telegramChatId)
+    const pageSize = 8
+    const totalPages = Math.max(1, Math.ceil(chats.length / pageSize))
+    const safePage = Math.max(0, Math.min(page, totalPages - 1))
+    const slice = chats.slice(safePage * pageSize, (safePage + 1) * pageSize)
+
+    const lines: string[] = [ws.chatsHeader(binding.orcaBotName, chats.length, safePage, totalPages), '']
+    const keyboard: TelegramInlineKeyboardButton[][] = []
+
+    slice.forEach((chat, idx) => {
+      const num = safePage * pageSize + idx + 1
+      const isActive = Boolean(currentChatId && chat.id === currentChatId)
+      const shortTitle = chat.title.length > 48 ? `${chat.title.slice(0, 48)}…` : chat.title
+      const marker = isActive ? '🟢' : '⚪'
+      const homeBadge = chat.home ? ' [Home]' : ''
+      lines.push(`${marker} **${num}. ${shortTitle}**${homeBadge} (\`${chat.id.slice(0, 8)}\`)`)
+
+      const btnTitle = chat.title.length > 30 ? `${chat.title.slice(0, 30)}…` : chat.title
+      const btnPrefix = isActive ? '✅ ' : ''
+      const btnLabel = chat.home ? `${btnPrefix}🏠 ${btnTitle}` : `${btnPrefix}${num}. ${btnTitle}`
+      keyboard.push([
+        {
+          text: btnLabel,
+          callback_data: chat.home ? 'c:h' : `c:u:${chat.id}`
+        }
+      ])
+    })
+
+    lines.push('', ws.chatsFooterHint)
+
+    // Quick action row
+    keyboard.push([
+      { text: ws.chatsBtnHome, callback_data: 'c:h' },
+      { text: ws.chatsBtnNew, callback_data: 'c:n' }
+    ])
+
+    // Pagination row
+    if (totalPages > 1) {
+      const navRow: TelegramInlineKeyboardButton[] = []
+      if (safePage > 0) {
+        navRow.push({ text: ws.chatsBtnPrev, callback_data: `c:p:${safePage - 1}` })
+      }
+      if (safePage < totalPages - 1) {
+        navRow.push({ text: ws.chatsBtnNext, callback_data: `c:p:${safePage + 1}` })
+      }
+      if (navRow.length > 0) keyboard.push(navRow)
+    }
+
+    return {
+      text: lines.join('\n'),
+      replyMarkup: { inline_keyboard: keyboard }
+    }
+  }
+
+  private async sendChatPicker(
+    binding: BotBinding,
+    telegramChatId: number,
+    page: number,
+    replyToMessageId?: number,
+    messageThreadId?: number
+  ): Promise<void> {
+    const token = await this.orca.secrets.get(tokenSecretKey(binding.id))
+    if (!token) return
+    try {
+      const view = await this.buildChatPickerView(binding, telegramChatId, page)
+      await this.telegram.sendMessage(token, {
+        chatId: telegramChatId,
+        text: view.text,
+        replyToMessageId,
+        messageThreadId,
+        replyMarkup: view.replyMarkup
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      await this.replyWithToken(binding, telegramChatId, `⚠️ ${msg}`, replyToMessageId, messageThreadId)
+    }
+  }
+
+  private async handleUseChatCommand(
+    binding: BotBinding,
+    telegramChatId: number,
+    rawQuery: string,
+    replyToMessageId?: number,
+    messageThreadId?: number
+  ): Promise<void> {
+    const ws = getWorkerStrings(this.getLocale())
+    const query = rawQuery.trim()
+    if (!query) {
+      await this.replyWithToken(binding, telegramChatId, ws.chatUseUsage, replyToMessageId, messageThreadId)
+      return
+    }
+
+    const lower = query.toLowerCase()
+    if (lower === 'home') {
+      const switched = await this.applyChatSwitch(binding, telegramChatId, { mode: 'home' })
+      await this.replyWithToken(
+        binding,
+        telegramChatId,
+        ws.chatSwitched(binding.orcaBotName, switched.title, true),
+        replyToMessageId,
+        messageThreadId
+      )
+      return
+    }
+    if (lower === 'new') {
+      await this.applyChatSwitch(binding, telegramChatId, { mode: 'new' })
+      await this.replyWithToken(binding, telegramChatId, ws.switchedToNew, replyToMessageId, messageThreadId)
+      return
+    }
+
+    const chats = await this.getSortedActiveChats(binding.orcaBotName)
+    let matched: OrcaChatInfo | undefined
+
+    // 1. Match 1-based numeric index from /chats
+    if (/^\d+$/.test(query)) {
+      const idx = Number(query) - 1
+      if (idx >= 0 && idx < chats.length) {
+        matched = chats[idx]
+      }
+    }
+
+    // 2. Match exact ID or ID prefix
+    if (!matched) {
+      matched = chats.find((c) => c.id.toLowerCase() === lower || c.id.toLowerCase().startsWith(lower))
+    }
+
+    // 3. Match title substring (case-insensitive)
+    if (!matched) {
+      matched = chats.find((c) => c.title.toLowerCase().includes(lower))
+    }
+
+    if (!matched) {
+      await this.replyWithToken(binding, telegramChatId, ws.chatNotFound(query), replyToMessageId, messageThreadId)
+      return
+    }
+
+    const switched = await this.applyChatSwitch(binding, telegramChatId, {
+      mode: matched.home ? 'home' : 'dedicated',
+      chatId: matched.id,
+      chatTitle: matched.title
+    })
+    await this.replyWithToken(
+      binding,
+      telegramChatId,
+      ws.chatSwitched(binding.orcaBotName, switched.title, switched.isHome),
+      replyToMessageId,
+      messageThreadId
+    )
+  }
+
+  private async handleCallbackQuery(binding: BotBinding, query: TelegramCallbackQuery): Promise<void> {
+    const token = await this.orca.secrets.get(tokenSecretKey(binding.id))
+    if (!token) return
+
+    const ws = getWorkerStrings(this.getLocale())
+    const chat = query.message?.chat
+    const chatId = chat?.id
+    const chatType = chat?.type ?? 'private'
+    const userId = query.from?.id
+
+    if (!userId || !chatId || !this.isUserAuthorized(userId, chatId, chatType)) {
+      await this.telegram.answerCallbackQuery(token, {
+        callbackQueryId: query.id,
+        text: ws.callbackUnauthorized,
+        showAlert: true
+      }).catch(() => {})
+      return
+    }
+
+    const data = (query.data ?? '').trim()
+    try {
+      if (data === 'c:h') {
+        const switched = await this.applyChatSwitch(binding, chatId, { mode: 'home' })
+        await this.telegram.answerCallbackQuery(token, {
+          callbackQueryId: query.id,
+          text: ws.chatSwitchToast(switched.title)
+        }).catch(() => {})
+        if (query.message) {
+          const view = await this.buildChatPickerView(binding, chatId, 0)
+          await this.telegram.editMessageText(token, {
+            chatId,
+            messageId: query.message.message_id,
+            text: view.text,
+            replyMarkup: view.replyMarkup
+          }).catch(() => {})
+        }
+        return
+      }
+
+      if (data === 'c:n') {
+        await this.applyChatSwitch(binding, chatId, { mode: 'new' })
+        await this.telegram.answerCallbackQuery(token, {
+          callbackQueryId: query.id,
+          text: ws.chatSwitchToast(ws.chatsBtnNew)
+        }).catch(() => {})
+        await this.replyWithToken(binding, chatId, ws.switchedToNew, query.message?.message_id, query.message?.message_thread_id)
+        return
+      }
+
+      if (data.startsWith('c:p:')) {
+        const page = Number(data.slice(4))
+        await this.telegram.answerCallbackQuery(token, { callbackQueryId: query.id }).catch(() => {})
+        if (query.message && Number.isInteger(page)) {
+          const view = await this.buildChatPickerView(binding, chatId, page)
+          await this.telegram.editMessageText(token, {
+            chatId,
+            messageId: query.message.message_id,
+            text: view.text,
+            replyMarkup: view.replyMarkup
+          }).catch(() => {})
+        }
+        return
+      }
+
+      if (data.startsWith('c:u:')) {
+        const targetId = data.slice(4).trim()
+        const chats = await this.getSortedActiveChats(binding.orcaBotName)
+        const matched = chats.find((c) => c.id === targetId || c.id.startsWith(targetId))
+        if (!matched) {
+          await this.telegram.answerCallbackQuery(token, {
+            callbackQueryId: query.id,
+            text: ws.chatNotFound(targetId.slice(0, 8)),
+            showAlert: true
+          }).catch(() => {})
+          return
+        }
+        const switched = await this.applyChatSwitch(binding, chatId, {
+          mode: matched.home ? 'home' : 'dedicated',
+          chatId: matched.id,
+          chatTitle: matched.title
+        })
+        await this.telegram.answerCallbackQuery(token, {
+          callbackQueryId: query.id,
+          text: ws.chatSwitchToast(switched.title.slice(0, 60))
+        }).catch(() => {})
+        if (query.message) {
+          const idx = chats.findIndex((c) => c.id === matched.id)
+          const page = idx >= 0 ? Math.floor(idx / 8) : 0
+          const view = await this.buildChatPickerView(binding, chatId, page)
+          await this.telegram.editMessageText(token, {
+            chatId,
+            messageId: query.message.message_id,
+            text: view.text,
+            replyMarkup: view.replyMarkup
+          }).catch(() => {})
+        }
+        return
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      await this.telegram.answerCallbackQuery(token, {
+        callbackQueryId: query.id,
+        text: msg.slice(0, 180),
+        showAlert: true
+      }).catch(() => {})
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Internal Helpers
   // ---------------------------------------------------------------------------
 
   private async resolveTargetChatId(binding: BotBinding, telegramChatId?: number): Promise<string | null> {
-    if (binding.chatTargetMode === 'dedicated' && telegramChatId !== undefined) {
-      const dedicated = this.dedicatedChats[`${binding.id}:${telegramChatId}`]
-      if (dedicated) return dedicated
-      return null
+    if (binding.chatTargetMode === 'dedicated') {
+      if (telegramChatId !== undefined) {
+        const dedicated = this.dedicatedChats[`${binding.id}:${telegramChatId}`]
+        if (dedicated) return dedicated
+      }
+      return binding.targetChatId || null
     }
     if (binding.targetChatId) return binding.targetChatId
 
@@ -1740,6 +2157,7 @@ export class BridgeEngine {
       const home = chats.find((c) => c.home && !c.closed) ?? chats.find((c) => !c.closed)
       if (home) {
         binding.targetChatId = home.id
+        binding.activeChatTitle = home.title || 'Home'
         await this.saveBindings()
         return home.id
       }
@@ -1772,7 +2190,10 @@ export class BridgeEngine {
           signal
         })
         this.dedicatedChats[`${binding.id}:${telegramChatId}`] = created.chatId
-        await this.saveDedicatedChats()
+        binding.targetChatId = created.chatId
+        binding.activeChatTitle = subject.slice(0, 60)
+        await Promise.all([this.saveDedicatedChats(), this.saveBindings()])
+        this.broadcastState()
         this.echoSuppressor.record(created.chatId, 'user', prompt)
         if (created.replyText) {
           this.echoSuppressor.record(created.chatId, 'assistant', created.replyText)

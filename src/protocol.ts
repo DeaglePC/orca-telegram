@@ -76,6 +76,15 @@ declare module 'orca' {
       input: { language: PluginLanguage }
       output: BridgeSnapshot
     }
+    'bridge.switchChat': {
+      input: {
+        bindingId: string
+        mode: 'home' | 'dedicated' | 'new'
+        chatId?: string | null
+        chatTitle?: string | null
+      }
+      output: BotBinding
+    }
   }
 
   interface PluginPanelEvents {

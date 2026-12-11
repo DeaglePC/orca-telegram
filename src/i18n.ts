@@ -169,6 +169,13 @@ export interface UiStrings {
   offLabel: string
   langToggleLabel: string
   switchingLangBusy: string
+  activeChatPrefix: string
+  switchChatBtn: string
+  loadingChatsBusy: string
+  selectSessionLabel: string
+  selectSessionNewOption: string
+  switchingChatBusy: string
+  switchedChatNotice: (botName: string, title: string) => string
 }
 
 const EN_UI: UiStrings = {
@@ -329,7 +336,14 @@ const EN_UI: UiStrings = {
   onLabel: 'On',
   offLabel: 'Off',
   langToggleLabel: '中文',
-  switchingLangBusy: 'Switching language...'
+  switchingLangBusy: 'Switching language...',
+  activeChatPrefix: 'Active chat: ',
+  switchChatBtn: 'Switch Chat',
+  loadingChatsBusy: 'Loading Orca chats...',
+  selectSessionLabel: 'Switch Active Orca Chat',
+  selectSessionNewOption: '✨ Start a fresh chat on next message',
+  switchingChatBusy: 'Switching active chat...',
+  switchedChatNotice: (botName, title) => `Switched ${botName} to chat: ${title}`
 }
 
 const ZH_UI: UiStrings = {
@@ -490,7 +504,14 @@ const ZH_UI: UiStrings = {
   onLabel: '开启',
   offLabel: '关闭',
   langToggleLabel: 'EN',
-  switchingLangBusy: '正在切换语言...'
+  switchingLangBusy: '正在切换语言...',
+  activeChatPrefix: '当前会话：',
+  switchChatBtn: '切换会话',
+  loadingChatsBusy: '正在读取 Orca 会话列表...',
+  selectSessionLabel: '选择要切换的 Orca 会话',
+  selectSessionNewOption: '✨ 下条消息新开独立会话',
+  switchingChatBusy: '正在切换会话...',
+  switchedChatNotice: (botName, title) => `已将 ${botName} 切换至会话：${title}`
 }
 
 export function getUiStrings(locale: ResolvedLocale): UiStrings {
@@ -524,6 +545,18 @@ export interface WorkerStrings {
   groupStopped: string
   groupStatus: (title: string, chatId: number, mode: string, leadName: string | null, memberCount: number, allowHandoff: boolean, maxHops: number) => string
   groupTurnError: (botName: string, err: string) => string
+  chatsHeader: (botName: string, total: number, page: number, totalPages: number) => string
+  chatsEmpty: (botName: string) => string
+  chatsFooterHint: string
+  chatsBtnHome: string
+  chatsBtnNew: string
+  chatsBtnPrev: string
+  chatsBtnNext: string
+  chatSwitched: (botName: string, title: string, isHome: boolean) => string
+  chatSwitchToast: (title: string) => string
+  chatNotFound: (query: string) => string
+  chatUseUsage: string
+  callbackUnauthorized: string
 }
 
 const EN_WORKER: WorkerStrings = {
@@ -536,6 +569,8 @@ const EN_WORKER: WorkerStrings = {
     { command: 'sync', description: 'Toggle Orca -> Telegram sync (on/off)' },
     { command: 'new', description: 'Start a fresh dedicated chat in Orca' },
     { command: 'home', description: 'Switch back to the bot Home Chat' },
+    { command: 'chats', description: 'List and switch between this bot Orca chats' },
+    { command: 'use', description: 'Switch chat by index, ID prefix, or title' },
     { command: 'stop', description: 'Stop active bot-to-bot handoffs in this group' },
     { command: 'pair', description: 'Authorize your account with Orca pairing code' },
     { command: 'id', description: 'Show current User ID and Chat ID' }
@@ -567,6 +602,8 @@ const EN_WORKER: WorkerStrings = {
       '/mode mention|lead|broadcast — Switch group routing mode',
       '/lead @bot|none — Set or clear the group lead bot',
       '/sync on|off — Toggle Orca → Telegram real-time sync',
+      '/chats — List & switch between existing Orca chats',
+      '/use <#|id|keyword> — Switch directly to a specific chat',
       '/new — Start a fresh dedicated Orca chat',
       '/home — Switch back to Home Chat',
       '/stop — Cancel active bot-to-bot handoffs',
@@ -610,7 +647,23 @@ const EN_WORKER: WorkerStrings = {
       `Bound Members: ${memberCount}`,
       `Bot-to-Bot @Handoff: ${allowHandoff ? `On (max ${maxHops} hops)` : 'Off'}`
     ].join('\n'),
-  groupTurnError: (botName, err) => `⚠️ [${botName}] execution failed: ${err}`
+  groupTurnError: (botName, err) => `⚠️ [${botName}] execution failed: ${err}`,
+  chatsHeader: (botName, total, page, totalPages) =>
+    `💬 **${botName} — Orca Chats** (${total} active${totalPages > 1 ? ` · Page ${page + 1}/${totalPages}` : ''})`,
+  chatsEmpty: (botName) => `No open Orca chats found for "${botName}". Send /new to start a fresh chat.`,
+  chatsFooterHint: 'Tap a button below to switch immediately, or send `/use <number|keyword>`.',
+  chatsBtnHome: '🏠 Home Chat',
+  chatsBtnNew: '✨ New Chat',
+  chatsBtnPrev: '⬅️ Prev',
+  chatsBtnNext: 'Next ➡️',
+  chatSwitched: (botName, title, isHome) =>
+    isHome
+      ? `🏠 Switched **${botName}** to **Home Chat**.`
+      : `✅ Switched **${botName}** to chat: **${title}**`,
+  chatSwitchToast: (title) => `Switched to: ${title}`,
+  chatNotFound: (query) => `❌ No active chat matched "${query}". Send /chats to pick from the list.`,
+  chatUseUsage: 'Usage: `/use <number | chatId prefix | title keyword>` (or `/use home`, `/use new`). Send `/chats` first to view numbers.',
+  callbackUnauthorized: '🔒 Unauthorized. Please pair with /pair first.'
 }
 
 const ZH_WORKER: WorkerStrings = {
@@ -623,6 +676,8 @@ const ZH_WORKER: WorkerStrings = {
     { command: 'sync', description: '开关 Orca -> Telegram 双向同步 (on/off)' },
     { command: 'new', description: '在 Orca 中为本次对话新开独立聊天' },
     { command: 'home', description: '切回 Bot 的 Home Chat 主聊天' },
+    { command: 'chats', description: '查看并一键切换该 Bot 的 Orca 会话' },
+    { command: 'use', description: '按编号、ID 前缀或关键词切换会话' },
     { command: 'stop', description: '立即中止当前群聊中的机器人接力' },
     { command: 'pair', description: '使用 Orca 配对码授权此账号' },
     { command: 'id', description: '显示当前用户 ID 与会话 ID' }
@@ -654,6 +709,8 @@ const ZH_WORKER: WorkerStrings = {
       '/mode mention|lead|broadcast — 切换群聊路由模式',
       '/lead @bot|none — 设置/清除群聊主控 Bot',
       '/sync on|off — 开关 Orca → Telegram 双向同步',
+      '/chats — 查看该 Bot 的所有会话并点按钮切换',
+      '/use <编号|ID|关键词> — 快速切换到指定会话',
       '/new — 在 Orca 中新开一个独立聊天',
       '/home — 切回 Bot 的 Home Chat 主聊天',
       '/stop — 立即中止当前群聊中的 Bot 接力',
@@ -697,7 +754,23 @@ const ZH_WORKER: WorkerStrings = {
       `群成员数：${memberCount}`,
       `机器人互 @ 接力：${allowHandoff ? `开启 (上限 ${maxHops} 跳)` : '关闭'}`
     ].join('\n'),
-  groupTurnError: (botName, err) => `⚠️ [${botName}] 执行失败：${err}`
+  groupTurnError: (botName, err) => `⚠️ [${botName}] 执行失败：${err}`,
+  chatsHeader: (botName, total, page, totalPages) =>
+    `💬 **${botName} 的 Orca 会话列表**（共 ${total} 个${totalPages > 1 ? ` · 第 ${page + 1}/${totalPages} 页` : ''}）`,
+  chatsEmpty: (botName) => `当前未找到「${botName}」的活动会话，发送 /new 可开启新对话。`,
+  chatsFooterHint: '直接点击下方按钮切换，或发送 `/use <编号|关键词>`（如 `/use 2`）。',
+  chatsBtnHome: '🏠 主聊天',
+  chatsBtnNew: '✨ 新建会话',
+  chatsBtnPrev: '⬅️ 上一页',
+  chatsBtnNext: '下一页 ➡️',
+  chatSwitched: (botName, title, isHome) =>
+    isHome
+      ? `🏠 已将 **${botName}** 切回 **Home Chat 主聊天**。`
+      : `✅ 已将 **${botName}** 切换到会话：**${title}**`,
+  chatSwitchToast: (title) => `已切换：${title}`,
+  chatNotFound: (query) => `❌ 未找到匹配「${query}」的活动会话，请先发 /chats 查看列表。`,
+  chatUseUsage: '用法：`/use <编号 | ID前缀 | 标题关键词>`（也支持 `/use home`、`/use new`），可先发 `/chats` 查看编号。',
+  callbackUnauthorized: '🔒 未授权，请先使用 /pair 配对。'
 }
 
 export function getWorkerStrings(locale: ResolvedLocale): WorkerStrings {

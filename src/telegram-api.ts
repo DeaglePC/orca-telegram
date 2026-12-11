@@ -65,10 +65,27 @@ export interface TelegramMessage {
   left_chat_member?: TelegramUser
 }
 
+export interface TelegramInlineKeyboardButton {
+  text: string
+  callback_data: string
+}
+
+export interface TelegramInlineKeyboardMarkup {
+  inline_keyboard: TelegramInlineKeyboardButton[][]
+}
+
+export interface TelegramCallbackQuery {
+  id: string
+  from: TelegramUser
+  message?: TelegramMessage
+  data?: string
+}
+
 export interface TelegramUpdate {
   update_id: number
   message?: TelegramMessage
   edited_message?: TelegramMessage
+  callback_query?: TelegramCallbackQuery
 }
 
 export interface TelegramBotCommand {
@@ -101,9 +118,29 @@ export interface TelegramApiAdapter {
       text: string
       replyToMessageId?: number
       messageThreadId?: number
+      replyMarkup?: TelegramInlineKeyboardMarkup
     },
     signal?: AbortSignal
   ): Promise<TelegramMessage[]>
+  editMessageText(
+    token: string,
+    params: {
+      chatId: number
+      messageId: number
+      text: string
+      replyMarkup?: TelegramInlineKeyboardMarkup
+    },
+    signal?: AbortSignal
+  ): Promise<void>
+  answerCallbackQuery(
+    token: string,
+    params: {
+      callbackQueryId: string
+      text?: string
+      showAlert?: boolean
+    },
+    signal?: AbortSignal
+  ): Promise<void>
   sendChatAction(
     token: string,
     chatId: number,
@@ -663,7 +700,7 @@ export class HttpTelegramClient implements TelegramApiAdapter {
       {
         offset: params.offset,
         timeout: pollTimeout,
-        allowed_updates: params.allowedUpdates ?? ['message']
+        allowed_updates: params.allowedUpdates ?? ['message', 'callback_query']
       },
       {
         timeoutMs: (pollTimeout + 15) * 1000,
@@ -679,6 +716,7 @@ export class HttpTelegramClient implements TelegramApiAdapter {
       text: string
       replyToMessageId?: number
       messageThreadId?: number
+      replyMarkup?: TelegramInlineKeyboardMarkup
     },
     signal?: AbortSignal
   ): Promise<TelegramMessage[]> {
@@ -698,6 +736,9 @@ export class HttpTelegramClient implements TelegramApiAdapter {
       }
       if (params.messageThreadId) {
         basePayload.message_thread_id = params.messageThreadId
+      }
+      if (i === chunks.length - 1 && params.replyMarkup) {
+        basePayload.reply_markup = params.replyMarkup
       }
 
       const sendWithRetry = async (payload: Record<string, unknown>): Promise<TelegramMessage> => {
@@ -752,6 +793,74 @@ export class HttpTelegramClient implements TelegramApiAdapter {
       sent.push(msg)
     }
     return sent
+  }
+
+  async editMessageText(
+    token: string,
+    params: {
+      chatId: number
+      messageId: number
+      text: string
+      replyMarkup?: TelegramInlineKeyboardMarkup
+    },
+    signal?: AbortSignal
+  ): Promise<void> {
+    const html = markdownToTelegramHtml(params.text)
+    const basePayload: Record<string, unknown> = {
+      chat_id: params.chatId,
+      message_id: params.messageId,
+      disable_web_page_preview: true
+    }
+    if (params.replyMarkup) {
+      basePayload.reply_markup = params.replyMarkup
+    }
+    try {
+      await this.callJson(
+        token,
+        'editMessageText',
+        {
+          ...basePayload,
+          text: html.length <= 4096 ? html : params.text.slice(0, 4096),
+          ...(html.length <= 4096 ? { parse_mode: 'HTML' } : {})
+        },
+        { timeoutMs: 15_000, signal }
+      )
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      // Telegram returns 400 "message is not modified" when clicking the already-active item
+      if (/message is not modified/i.test(msg)) return
+      const status = (err as TelegramApiError)?.statusCode
+      if (status === 400) {
+        await this.callJson(
+          token,
+          'editMessageText',
+          {
+            ...basePayload,
+            text: params.text.slice(0, 4096)
+          },
+          { timeoutMs: 15_000, signal }
+        )
+        return
+      }
+      throw err
+    }
+  }
+
+  async answerCallbackQuery(
+    token: string,
+    params: {
+      callbackQueryId: string
+      text?: string
+      showAlert?: boolean
+    },
+    signal?: AbortSignal
+  ): Promise<void> {
+    const payload: Record<string, unknown> = {
+      callback_query_id: params.callbackQueryId
+    }
+    if (params.text) payload.text = params.text.slice(0, 200)
+    if (params.showAlert) payload.show_alert = true
+    await this.callJson<boolean>(token, 'answerCallbackQuery', payload, { timeoutMs: 10_000, signal })
   }
 
   async sendChatAction(

@@ -41,6 +41,7 @@ import type {
   ChatTargetMode,
   GroupConfig,
   GroupMode,
+  OrcaChatInfo,
   ResolvedLocale
 } from './types'
 import { getUiStrings, resolveLocale, type UiStrings } from './i18n'
@@ -70,6 +71,10 @@ const sendTextAtom = atom('')
 
 // Access control form atom
 const addUserIdInputAtom = atom('')
+
+// Per-bot session switcher atoms
+const botChatsMapAtom = atom<Record<string, OrcaChatInfo[]>>({})
+const openChatPickerAtom = atom<string | null>(null)
 
 function currentLocale(): ResolvedLocale {
   const snap = read(snapshotAtom)
@@ -221,6 +226,53 @@ async function handleTestBinding(binding: BotBinding): Promise<void> {
   await runAction(t.testingBusy(binding.orcaBotName), async () => {
     const res = await plugin.request('bridge.testBinding', { bindingId: binding.id })
     showNotice('success', t.testOkNotice(res.firstName ?? binding.orcaBotName, res.username ? `@${res.username}` : 'OK'))
+  })
+}
+
+async function handleToggleChatPicker(binding: BotBinding): Promise<void> {
+  if (read(openChatPickerAtom) === binding.id) {
+    set(openChatPickerAtom, null)
+    return
+  }
+  const t = currentT()
+  await runAction(t.loadingChatsBusy, async () => {
+    const chats = await plugin.request('bridge.listBotChats', { orcaBotName: binding.orcaBotName })
+    const sorted = chats
+      .filter((c) => !c.closed)
+      .sort((a, b) => {
+        if (a.home !== b.home) return a.home ? -1 : 1
+        return (b.lastActivityAt || 0) - (a.lastActivityAt || 0)
+      })
+    update(botChatsMapAtom, (prev) => ({ ...prev, [binding.id]: sorted }))
+    set(openChatPickerAtom, binding.id)
+  })
+}
+
+async function handleSelectBindingChat(binding: BotBinding, selectedVal: string): Promise<void> {
+  const t = currentT()
+  const chats = read(botChatsMapAtom)[binding.id] ?? []
+  await runAction(t.switchingChatBusy, async () => {
+    if (selectedVal === '__new__') {
+      await plugin.request('bridge.switchChat', {
+        bindingId: binding.id,
+        mode: 'new'
+      })
+      showNotice('success', t.switchedChatNotice(binding.orcaBotName, t.selectSessionNewOption))
+    } else {
+      const matched = chats.find((c) => c.id === selectedVal)
+      const isHome = Boolean(matched?.home)
+      const title = matched?.title || selectedVal.slice(0, 8)
+      await plugin.request('bridge.switchChat', {
+        bindingId: binding.id,
+        mode: isHome ? 'home' : 'dedicated',
+        chatId: selectedVal,
+        chatTitle: title
+      })
+      showNotice('success', t.switchedChatNotice(binding.orcaBotName, isHome ? 'Home' : title))
+    }
+    const state = await plugin.request('bridge.getState')
+    set(snapshotAtom, state)
+    set(openChatPickerAtom, null)
   })
 }
 
@@ -421,6 +473,8 @@ export default function Panel() {
   const busy = read(busyAtom)
   const notice = read(noticeAtom)
   const activeTab = read(activeTabAtom)
+  const openChatPicker = read(openChatPickerAtom)
+  const botChatsMap = read(botChatsMapAtom)
   const locale = resolveLocale(snap?.settings.language, env.locale)
   const t = getUiStrings(locale)
 
@@ -590,6 +644,13 @@ export default function Panel() {
                           </Text>
                         </Row>
 
+                        <Text size="xs" muted truncate>
+                          {t.activeChatPrefix}
+                          {binding.chatTargetMode === 'home'
+                            ? 'Home'
+                            : binding.activeChatTitle || (binding.targetChatId ? binding.targetChatId.slice(0, 8) : t.selectSessionNewOption)}
+                        </Text>
+
                         {st?.lastError && (
                           <Text size="xs" tone="danger">
                             {t.errorPrefix}
@@ -626,7 +687,30 @@ export default function Panel() {
                           }
                         />
 
-                        <Row gap="xs" justify="end">
+                        {openChatPicker === binding.id && (
+                          <Select
+                            label={t.selectSessionLabel}
+                            value={binding.targetChatId || '__new__'}
+                            options={[
+                              ...(botChatsMap[binding.id] ?? []).slice(0, 40).map((c) => ({
+                                value: c.id,
+                                label: `${c.home ? '🏠 ' : ''}${c.title.length > 44 ? `${c.title.slice(0, 44)}…` : c.title}`
+                              })),
+                              { value: '__new__', label: t.selectSessionNewOption }
+                            ]}
+                            onChange={(val) => void handleSelectBindingChat(binding, val)}
+                          />
+                        )}
+
+                        <Row gap="xs" justify="end" wrap>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={busy !== null}
+                            onPress={() => void handleToggleChatPicker(binding)}
+                          >
+                            {t.switchChatBtn}
+                          </Button>
                           <Button
                             size="xs"
                             variant="outline"

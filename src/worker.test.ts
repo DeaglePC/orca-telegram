@@ -11,10 +11,13 @@ interface SentRecord {
   chatId: number
   text: string
   replyToMessageId?: number
+  replyMarkup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> }
 }
 
 function createMocks() {
   const sentMessages: SentRecord[] = []
+  const editedMessages: Array<{ chatId: number; messageId: number; text: string }> = []
+  const answeredCallbacks: Array<{ callbackQueryId: string; text?: string }> = []
   const botProfiles: Record<string, TelegramUser> = {
     'tok-writer': { id: 2001, is_bot: true, first_name: 'X Writer', username: 'xwriter_bot' },
     'tok-designer': { id: 2002, is_bot: true, first_name: 'Visual Designer', username: 'vdesigner_bot' }
@@ -35,7 +38,8 @@ function createMocks() {
         token,
         chatId: params.chatId,
         text: params.text,
-        replyToMessageId: params.replyToMessageId
+        replyToMessageId: params.replyToMessageId,
+        replyMarkup: params.replyMarkup
       })
       const msg: TelegramMessage = {
         message_id: ++msgIdSeq,
@@ -45,6 +49,12 @@ function createMocks() {
         text: params.text
       }
       return [msg]
+    },
+    async editMessageText(_token, params) {
+      editedMessages.push({ chatId: params.chatId, messageId: params.messageId, text: params.text })
+    },
+    async answerCallbackQuery(_token, params) {
+      answeredCallbacks.push({ callbackQueryId: params.callbackQueryId, text: params.text })
     },
     async sendChatAction() {},
     async sendFile(token, params) {
@@ -103,8 +113,13 @@ function createMocks() {
       ]
     },
     async listBotChats(botName) {
-      const id = botName === 'x-writer' ? 'chat-writer' : 'chat-designer'
-      return [{ id, title: 'Home', home: true, closed: false, lastActivityAt: Date.now(), lastAsked: null, lastSaid: null }]
+      if (botName === 'x-writer') {
+        return [
+          { id: 'chat-writer', title: 'Home', home: true, closed: false, lastActivityAt: 2000, lastAsked: null, lastSaid: null },
+          { id: 'chat-writer-topic-a', title: 'AI Agent 长文选题', home: false, closed: false, lastActivityAt: 3000, lastAsked: null, lastSaid: null }
+        ]
+      }
+      return [{ id: 'chat-designer', title: 'Home', home: true, closed: false, lastActivityAt: 1000, lastAsked: null, lastSaid: null }]
     },
     async readSession(sessionId) {
       return {
@@ -139,11 +154,11 @@ function createMocks() {
     }
   }
 
-  return { telegram, orcaCli, sentMessages, receivedPrompts, sessions }
+  return { telegram, orcaCli, sentMessages, editedMessages, answeredCallbacks, receivedPrompts, sessions }
 }
 
 test('binds multiple bots, pairs user, runs DM + multi-bot group handoff + Orca->TG bidirectional sync', async () => {
-  const { telegram, orcaCli, sentMessages, receivedPrompts, sessions } = createMocks()
+  const { telegram, orcaCli, sentMessages, editedMessages, answeredCallbacks, receivedPrompts, sessions } = createMocks()
   main.setWorkerDepsForTest({ telegram, orcaCli })
 
   const host = mockHost({
@@ -279,6 +294,78 @@ test('binds multiple bots, pairs user, runs DM + multi-bot group handoff + Orca-
     assert.equal(sentMessages.length, 1)
     assert.equal(sentMessages[0].token, 'tok-designer')
     assert.equal(sentMessages[0].chatId, -100999)
+
+    // 7. Session switching via /chats inline buttons, /use keyword, and /home
+    sentMessages.length = 0
+    receivedPrompts.length = 0
+    await engine.processUpdate('bot-writer', {
+      update_id: 10,
+      message: {
+        message_id: 90,
+        date: 1010,
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        chat: { id: 8888, type: 'private' },
+        text: '/chats'
+      }
+    })
+    assert.equal(sentMessages.length, 1)
+    assert.ok(sentMessages[0].replyMarkup?.inline_keyboard.length)
+    assert.ok(sentMessages[0].text.includes('AI Agent 长文选题'))
+
+    // Tap the inline button for 'chat-writer-topic-a'
+    await engine.processUpdate('bot-writer', {
+      update_id: 11,
+      callback_query: {
+        id: 'cbq-1',
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        message: {
+          message_id: 501,
+          date: 1011,
+          chat: { id: 8888, type: 'private' }
+        },
+        data: 'c:u:chat-writer-topic-a'
+      }
+    })
+    assert.equal(answeredCallbacks.length, 1)
+    assert.ok(answeredCallbacks[0].text?.includes('AI Agent 长文选题'))
+    assert.equal(editedMessages.length, 1)
+
+    // Next message should route directly into the switched Orca chat 'chat-writer-topic-a'!
+    await engine.processUpdate('bot-writer', {
+      update_id: 12,
+      message: {
+        message_id: 91,
+        date: 1012,
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        chat: { id: 8888, type: 'private' },
+        text: '继续刚才这个长文选题'
+      }
+    })
+    assert.equal(receivedPrompts[0]?.chatId, 'chat-writer-topic-a')
+
+    // Switch back via /use home
+    sentMessages.length = 0
+    await engine.processUpdate('bot-writer', {
+      update_id: 13,
+      message: {
+        message_id: 92,
+        date: 1013,
+        from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
+        chat: { id: 8888, type: 'private' },
+        text: '/use home'
+      }
+    })
+    assert.ok(sentMessages[0].text.includes('Home Chat'))
+
+    // Switch via Orca panel RPC `bridge.switchChat`
+    const switchedBinding = await worker.request('bridge.switchChat', {
+      bindingId: 'bot-writer',
+      mode: 'dedicated',
+      chatId: 'chat-writer-topic-a',
+      chatTitle: 'AI Agent 长文选题'
+    })
+    assert.equal(switchedBinding.targetChatId, 'chat-writer-topic-a')
+    assert.equal(switchedBinding.activeChatTitle, 'AI Agent 长文选题')
 
     assert.deepEqual(worker.refusals, [])
   } finally {

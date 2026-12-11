@@ -120,6 +120,22 @@ test('renders bilingual UI (EN & ZH), toggles bridge state, switches tabs, and g
           access: { ...state.access, pairingCode: '654321' }
         }
         return { code: '654321' }
+      },
+      'bridge.listBotChats': () => [
+        { id: 'chat-hermes', title: 'Home', home: true, closed: false, lastActivityAt: 1000, lastAsked: null, lastSaid: null },
+        { id: 'chat-topic-2', title: 'Video Script Draft', home: false, closed: false, lastActivityAt: 2000, lastAsked: null, lastSaid: null }
+      ],
+      'bridge.switchChat': ({ chatId, chatTitle, mode }) => {
+        state = {
+          ...state,
+          bindings: state.bindings.map((b) => ({
+            ...b,
+            chatTargetMode: mode === 'home' ? 'home' : 'dedicated',
+            targetChatId: chatId ?? null,
+            activeChatTitle: chatTitle ?? null
+          }))
+        }
+        return state.bindings[0]
       }
     }
   })
@@ -133,6 +149,11 @@ test('renders bilingual UI (EN & ZH), toggles bridge state, switches tabs, and g
   await view.press({ text: 'Start' })
   assert.ok(view.find({ text: 'Running 1/1' }))
   assert.ok(view.find({ text: 'Online' }))
+
+  // Switch active Orca chat right from the sidebar panel
+  await view.press({ text: 'Switch Chat' })
+  await view.select({ label: 'Switch Active Orca Chat' }, 'chat-topic-2')
+  assert.ok(JSON.stringify(view.tree()).includes('Video Script Draft'))
 
   // Switch UI instantaneously to Simplified Chinese
   await view.press({ text: '中文' })

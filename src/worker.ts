@@ -106,6 +106,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     return engine.setLanguage(language)
   })
 
+  orca.panels.handle('bridge.switchChat', async (input) => {
+    await ready
+    return engine.switchBindingChat(input)
+  })
+
   // Command palette / status bar commands
   orca.commands.register('telegram-bridge.toggle', async () => {
     await ready
