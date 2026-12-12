@@ -2,8 +2,13 @@
   "manifestVersion": 2,
   "id": "telegram-bridge",
   "name": "Telegram Bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Bind each Orca bot to its own Telegram bot, host multi-bot Telegram group chats, and sync conversations bidirectionally.",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.jpg",
+    "alt": "Telegram Bridge for Orca — multi-bot bidirectional bridge connecting Telegram bots and local Orca AI agents"
+  },
   "author": {
     "name": "DeaglePC",
     "url": "https://github.com/DeaglePC"
