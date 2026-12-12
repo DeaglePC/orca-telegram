@@ -17,6 +17,7 @@ interface SentRecord {
 function createMocks() {
   const sentMessages: SentRecord[] = []
   const editedMessages: Array<{ chatId: number; messageId: number; text: string }> = []
+  const deletedMessages: Array<{ chatId: number; messageId: number }> = []
   const answeredCallbacks: Array<{ callbackQueryId: string; text?: string }> = []
   const botProfiles: Record<string, TelegramUser> = {
     'tok-writer': { id: 2001, is_bot: true, first_name: 'X Writer', username: 'xwriter_bot' },
@@ -55,6 +56,9 @@ function createMocks() {
     },
     async answerCallbackQuery(_token, params) {
       answeredCallbacks.push({ callbackQueryId: params.callbackQueryId, text: params.text })
+    },
+    async deleteMessage(_token, params) {
+      deletedMessages.push({ chatId: params.chatId, messageId: params.messageId })
     },
     async sendChatAction() {},
     async sendFile(token, params) {
@@ -154,11 +158,11 @@ function createMocks() {
     }
   }
 
-  return { telegram, orcaCli, sentMessages, editedMessages, answeredCallbacks, receivedPrompts, sessions }
+  return { telegram, orcaCli, sentMessages, editedMessages, deletedMessages, answeredCallbacks, receivedPrompts, sessions }
 }
 
 test('binds multiple bots, pairs user, runs DM + multi-bot group handoff + Orca->TG bidirectional sync', async () => {
-  const { telegram, orcaCli, sentMessages, editedMessages, answeredCallbacks, receivedPrompts, sessions } = createMocks()
+  const { telegram, orcaCli, sentMessages, editedMessages, deletedMessages, answeredCallbacks, receivedPrompts, sessions } = createMocks()
   main.setWorkerDepsForTest({ telegram, orcaCli })
 
   const host = mockHost({
@@ -328,7 +332,8 @@ test('binds multiple bots, pairs user, runs DM + multi-bot group handoff + Orca-
     })
     assert.equal(answeredCallbacks.length, 1)
     assert.ok(answeredCallbacks[0].text?.includes('AI Agent 长文选题'))
-    assert.equal(editedMessages.length, 1)
+    // Menu message auto-dismisses after selecting a chat
+    assert.ok(deletedMessages.some((m) => m.messageId === 501))
 
     // Next message should route directly into the switched Orca chat 'chat-writer-topic-a'!
     await engine.processUpdate('bot-writer', {
@@ -383,7 +388,8 @@ test('binds multiple bots, pairs user, runs DM + multi-bot group handoff + Orca-
     assert.equal(sentMessages.length, 1)
     assert.ok((sentMessages[0].replyMarkup?.inline_keyboard.length ?? 0) >= 4)
 
-    // Toggle sync & language via inline buttons
+    // Toggle sync & language via inline buttons (auto-dismisses menu after action)
+    deletedMessages.length = 0
     await engine.processUpdate('bot-writer', {
       update_id: 21,
       callback_query: {
@@ -393,16 +399,17 @@ test('binds multiple bots, pairs user, runs DM + multi-bot group handoff + Orca-
         data: 'm:sync'
       }
     })
+    assert.ok(deletedMessages.some((m) => m.messageId === 505))
     await engine.processUpdate('bot-writer', {
       update_id: 22,
       callback_query: {
         id: 'cbq-lang',
         from: { id: 8888, is_bot: false, first_name: 'Patrick', username: 'patrick' },
-        message: { message_id: 505, date: 1022, chat: { id: 8888, type: 'private' } },
+        message: { message_id: 507, date: 1022, chat: { id: 8888, type: 'private' } },
         data: 'm:lang'
       }
     })
-    assert.ok(editedMessages.some((m) => m.text.includes('Control Menu')))
+    assert.ok(deletedMessages.some((m) => m.messageId === 507))
 
     // Group /menu + mode switch + lead bot picker
     sentMessages.length = 0

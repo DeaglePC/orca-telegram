@@ -1951,8 +1951,11 @@ export class BridgeEngine {
       if (navRow.length > 0) keyboard.push(navRow)
     }
 
-    // Back to Main Menu row
-    keyboard.push([{ text: ws.menuBtnBack, callback_data: 'm:main' }])
+    // Back to Main Menu / Close row
+    keyboard.push([
+      { text: ws.menuBtnBack, callback_data: 'm:main' },
+      { text: ws.menuBtnClose, callback_data: 'm:close' }
+    ])
 
     return {
       text: lines.join('\n'),
@@ -2000,7 +2003,10 @@ export class BridgeEngine {
         { text: ws.menuBtnHelp, callback_data: 'm:help' },
         { text: ws.menuBtnId, callback_data: 'm:id' }
       ],
-      [{ text: ws.menuBtnRefresh, callback_data: 'm:main' }]
+      [
+        { text: ws.menuBtnRefresh, callback_data: 'm:main' },
+        { text: ws.menuBtnClose, callback_data: 'm:close' }
+      ]
     ]
 
     return { text, replyMarkup: { inline_keyboard: keyboard } }
@@ -2047,7 +2053,10 @@ export class BridgeEngine {
         { text: ws.menuBtnStop, callback_data: 'g:stop' },
         { text: ws.menuBtnLang, callback_data: 'm:lang' }
       ],
-      [{ text: ws.menuBtnRefresh, callback_data: 'm:main' }]
+      [
+        { text: ws.menuBtnRefresh, callback_data: 'm:main' },
+        { text: ws.menuBtnClose, callback_data: 'm:close' }
+      ]
     ]
 
     return { text, replyMarkup: { inline_keyboard: keyboard } }
@@ -2235,6 +2244,20 @@ export class BridgeEngine {
         })
         .catch(() => {})
     }
+    const dismissMenu = async (fallbackText?: string) => {
+      if (!query.message) return
+      try {
+        await this.telegram.deleteMessage(token, {
+          chatId,
+          messageId: query.message.message_id
+        })
+      } catch {
+        // Fallback if message is older than 48h or cannot be deleted: strip the inline keyboard
+        if (fallbackText) {
+          await editCurrent(fallbackText, { inline_keyboard: [] })
+        }
+      }
+    }
     const toast = async (text?: string, showAlert = false) => {
       await this.telegram
         .answerCallbackQuery(token, { callbackQueryId: query.id, text, showAlert })
@@ -2243,6 +2266,12 @@ export class BridgeEngine {
 
     try {
       // --- Main Menu & DM Controls ---
+      if (data === 'm:close') {
+        await toast()
+        await dismissMenu()
+        return
+      }
+
       if (data === 'm:main') {
         const view = await this.buildMainMenuView(binding, chatId, chatType)
         await toast(ws.menuToastRefreshed)
@@ -2259,9 +2288,10 @@ export class BridgeEngine {
 
       if (data === 'm:home') {
         const switched = await this.applyChatSwitch(binding, chatId, { mode: 'home' })
+        const confirmText = ws.chatSwitched(binding.orcaBotName, switched.title, true)
         await toast(ws.chatSwitchToast(switched.title))
-        const view = await this.buildMainMenuView(binding, chatId, chatType)
-        await editCurrent(view.text, view.replyMarkup)
+        await dismissMenu(confirmText)
+        await this.replyWithToken(binding, chatId, confirmText, undefined, query.message?.message_thread_id)
         return
       }
 
@@ -2269,9 +2299,9 @@ export class BridgeEngine {
         binding.mirrorOrcaToTelegram = !binding.mirrorOrcaToTelegram
         await this.saveBindings()
         this.broadcastState()
-        await toast(ws.syncToggled(binding.mirrorOrcaToTelegram))
-        const view = await this.buildMainMenuView(binding, chatId, chatType)
-        await editCurrent(view.text, view.replyMarkup)
+        const msg = ws.syncToggled(binding.mirrorOrcaToTelegram)
+        await toast(msg)
+        await dismissMenu(msg)
         return
       }
 
@@ -2280,8 +2310,7 @@ export class BridgeEngine {
         await this.setLanguage(nextLang)
         const nextWs = getWorkerStrings(this.getLocale())
         await toast(nextWs.menuToastLangSwitched)
-        const view = await this.buildMainMenuView(binding, chatId, chatType)
-        await editCurrent(view.text, view.replyMarkup)
+        await dismissMenu(nextWs.menuToastLangSwitched)
         return
       }
 
@@ -2295,22 +2324,20 @@ export class BridgeEngine {
           binding.mirrorOrcaToTelegram
         )
         await toast()
-        await editCurrent(text, { inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]] })
+        await editCurrent(text, { inline_keyboard: [] })
         return
       }
 
       if (data === 'm:help') {
         await toast()
-        await editCurrent(ws.helpText(binding.orcaBotName), {
-          inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]]
-        })
+        await editCurrent(ws.helpText(binding.orcaBotName), { inline_keyboard: [] })
         return
       }
 
       if (data === 'm:id') {
         await toast()
         await editCurrent(`User ID: \`${userId}\`\nChat ID: \`${chatId}\`\nChat Type: \`${chatType}\``, {
-          inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]]
+          inline_keyboard: []
         })
         return
       }
@@ -2343,9 +2370,7 @@ export class BridgeEngine {
             ws.groupBotsFooter(group.mode, group.allowBotToBotMentions, group.maxBotHops)
           ]
           await toast()
-          await editCurrent(lines.join('\n'), {
-            inline_keyboard: [[{ text: ws.menuBtnBack, callback_data: 'm:main' }]]
-          })
+          await editCurrent(lines.join('\n'), { inline_keyboard: [] })
           return
         }
 
@@ -2355,9 +2380,9 @@ export class BridgeEngine {
             group.mode = mode
             await this.saveGroups()
             this.broadcastState()
-            await toast(ws.groupModeUpdated(mode))
-            const view = this.buildGroupMenuView(group)
-            await editCurrent(view.text, view.replyMarkup)
+            const msg = ws.groupModeUpdated(mode)
+            await toast(msg)
+            await dismissMenu(msg)
           }
           return
         }
@@ -2371,11 +2396,11 @@ export class BridgeEngine {
 
         if (data.startsWith('g:lead:')) {
           const target = data.slice(7)
+          let msg = ws.groupLeadCleared
           if (target === 'none') {
             group.leadBindingId = null
             await this.saveGroups()
             this.broadcastState()
-            await toast(ws.groupLeadCleared)
           } else {
             const match = this.bindings.find((b) => b.id === target)
             if (match) {
@@ -2383,11 +2408,11 @@ export class BridgeEngine {
               if (group.mode === 'mention') group.mode = 'lead'
               await this.saveGroups()
               this.broadcastState()
-              await toast(ws.groupLeadUpdated(match.orcaBotName, group.mode))
+              msg = ws.groupLeadUpdated(match.orcaBotName, group.mode)
             }
           }
-          const view = this.buildGroupMenuView(group)
-          await editCurrent(view.text, view.replyMarkup)
+          await toast(msg)
+          await dismissMenu(msg)
           return
         }
 
@@ -2395,9 +2420,9 @@ export class BridgeEngine {
           group.allowBotToBotMentions = !group.allowBotToBotMentions
           await this.saveGroups()
           this.broadcastState()
-          await toast(ws.menuToastHandoff(group.allowBotToBotMentions))
-          const view = this.buildGroupMenuView(group)
-          await editCurrent(view.text, view.replyMarkup)
+          const msg = ws.menuToastHandoff(group.allowBotToBotMentions)
+          await toast(msg)
+          await dismissMenu(msg)
           return
         }
 
@@ -2406,15 +2431,16 @@ export class BridgeEngine {
           group.maxBotHops = Math.max(0, Math.min(8, group.maxBotHops + delta))
           await this.saveGroups()
           this.broadcastState()
-          await toast(ws.menuToastHops(group.maxBotHops))
-          const view = this.buildGroupMenuView(group)
-          await editCurrent(view.text, view.replyMarkup)
+          const msg = ws.menuToastHops(group.maxBotHops)
+          await toast(msg)
+          await dismissMenu(msg)
           return
         }
 
         if (data === 'g:stop') {
           this.cancelGroupTurn(group.chatId)
           await toast(ws.groupStopped)
+          await dismissMenu(ws.groupStopped)
           return
         }
       }
@@ -2422,16 +2448,18 @@ export class BridgeEngine {
       // --- Chat Picker Controls ---
       if (data === 'c:h') {
         const switched = await this.applyChatSwitch(binding, chatId, { mode: 'home' })
+        const confirmText = ws.chatSwitched(binding.orcaBotName, switched.title, true)
         await toast(ws.chatSwitchToast(switched.title))
-        const view = await this.buildChatPickerView(binding, chatId, 0)
-        await editCurrent(view.text, view.replyMarkup)
+        await dismissMenu(confirmText)
+        await this.replyWithToken(binding, chatId, confirmText, undefined, query.message?.message_thread_id)
         return
       }
 
       if (data === 'c:n') {
         await this.applyChatSwitch(binding, chatId, { mode: 'new' })
         await toast(ws.chatSwitchToast(ws.chatsBtnNew))
-        await this.replyWithToken(binding, chatId, ws.switchedToNew, query.message?.message_id, query.message?.message_thread_id)
+        await dismissMenu(ws.switchedToNew)
+        await this.replyWithToken(binding, chatId, ws.switchedToNew, undefined, query.message?.message_thread_id)
         return
       }
 
@@ -2458,11 +2486,10 @@ export class BridgeEngine {
           chatId: matched.id,
           chatTitle: matched.title
         })
+        const confirmText = ws.chatSwitched(binding.orcaBotName, switched.title, switched.isHome)
         await toast(ws.chatSwitchToast(switched.title.slice(0, 60)))
-        const idx = chats.findIndex((c) => c.id === matched.id)
-        const page = idx >= 0 ? Math.floor(idx / 8) : 0
-        const view = await this.buildChatPickerView(binding, chatId, page)
-        await editCurrent(view.text, view.replyMarkup)
+        await dismissMenu(confirmText)
+        await this.replyWithToken(binding, chatId, confirmText, undefined, query.message?.message_thread_id)
         return
       }
     } catch (err) {

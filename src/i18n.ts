@@ -573,6 +573,7 @@ export interface WorkerStrings {
   menuBtnHelp: string
   menuBtnId: string
   menuBtnRefresh: string
+  menuBtnClose: string
   menuBtnGroupBots: string
   menuBtnModeMention: string
   menuBtnModeLead: string
@@ -721,6 +722,7 @@ const EN_WORKER: WorkerStrings = {
   menuBtnHelp: '❓ Help',
   menuBtnId: '🆔 My ID',
   menuBtnRefresh: '🔄 Refresh',
+  menuBtnClose: '✖️ Close',
   menuBtnGroupBots: '🤖 Group Bots',
   menuBtnModeMention: '@Mention',
   menuBtnModeLead: 'Lead Bot',
@@ -869,6 +871,7 @@ const ZH_WORKER: WorkerStrings = {
   menuBtnHelp: '❓ 帮助',
   menuBtnId: '🆔 查看 ID',
   menuBtnRefresh: '🔄 刷新菜单',
+  menuBtnClose: '✖️ 关闭菜单',
   menuBtnGroupBots: '🤖 群机器人阵容',
   menuBtnModeMention: '@提及路由',
   menuBtnModeLead: '主控调度',

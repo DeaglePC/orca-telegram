@@ -141,6 +141,14 @@ export interface TelegramApiAdapter {
     },
     signal?: AbortSignal
   ): Promise<void>
+  deleteMessage(
+    token: string,
+    params: {
+      chatId: number
+      messageId: number
+    },
+    signal?: AbortSignal
+  ): Promise<void>
   sendChatAction(
     token: string,
     chatId: number,
@@ -861,6 +869,25 @@ export class HttpTelegramClient implements TelegramApiAdapter {
     if (params.text) payload.text = params.text.slice(0, 200)
     if (params.showAlert) payload.show_alert = true
     await this.callJson<boolean>(token, 'answerCallbackQuery', payload, { timeoutMs: 10_000, signal })
+  }
+
+  async deleteMessage(
+    token: string,
+    params: {
+      chatId: number
+      messageId: number
+    },
+    signal?: AbortSignal
+  ): Promise<void> {
+    await this.callJson<boolean>(
+      token,
+      'deleteMessage',
+      {
+        chat_id: params.chatId,
+        message_id: params.messageId
+      },
+      { timeoutMs: 10_000, signal }
+    )
   }
 
   async sendChatAction(
