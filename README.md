@@ -48,7 +48,11 @@ Orca lets you build a full team of specialized local AI Bots (`Hermes`, `x-write
 
 ## 📸 Screenshots
 
-> Real production workflow: a Telegram group with multiple Orca Bots (`ai-radar` + `media-chief` + `Hermes`) coordinating a live AI news → short-video production pipeline.
+> Real production workflow at a glance: bind multiple Orca Bots (`Hermes` · `media-chief` · `ai-radar`), coordinate in a live Telegram group, and control everything via interactive `/menu` buttons.
+
+<p align="center">
+  <img src="./assets/cover.jpg" alt="Telegram Bridge for Orca — Full Workflow Overview" width="100%" />
+</p>
 
 ### 1. Native Orca Sidebar Panel — Multi-Bot Bindings & Group Controls (EN / 中文)
 
@@ -91,7 +95,15 @@ In the same Telegram group, `@dpc_orca_media_chief_bot` picks up item #1 from `a
   <img src="./assets/screenshots/04-telegram-group-chief.png" alt="Telegram Multi-Bot Group — Media Chief Dispatch" width="760" />
 </p>
 
-### 5. Rich Telegram Markdown & Mobile-Friendly Card Tables
+### 5. Interactive `/menu` Button Control Panel (Zero Typing)
+
+Send `/menu` in any DM or group to pop up an in-place inline button dashboard: switch between active Orca chats (`/chats`), start `/new` or jump back to Home, toggle bidirectional sync, configure group routing & Lead Bot, or switch `EN / 中文` live.
+
+<p align="center">
+  <img src="./assets/screenshots/06-telegram-menu.png" alt="Telegram Interactive /menu Control Panel" width="380" />
+</p>
+
+### 6. Rich Telegram Markdown & Mobile-Friendly Card Tables
 
 Full LLM Markdown converted cleanly to Telegram HTML: headings, bold, italic, strikethrough, clickable links, checklists, blockquotes, syntax-highlighted TypeScript code blocks with copy button, and card-style tables that never misalign on mobile.
 

@@ -48,7 +48,11 @@
 
 ## 📸 实拍效果展示
 
-> 以下为真实生产环境实拍：在一个 Telegram 群聊（「自媒体短视频制作」）中，同时拉入 `ai-radar`（热点雷达）和 `media-chief`（总编），直接用手机/桌面 Telegram 指挥整条「实时热点采集 → 短视频立项排期」流水线。
+> 一图看懂全流程：在 Orca 侧边栏绑定多机器人（`Hermes` · `media-chief` · `ai-radar`）→ 拉进 Telegram 群实战协作 → 用 `/menu` 可视化按钮一键切会话与控全局。
+
+<p align="center">
+  <img src="./assets/cover.jpg" alt="Telegram Bridge for Orca — 一图看懂全流程" width="100%" />
+</p>
 
 ### 1. 原生 Orca 侧边栏面板（多 Bot 绑定 & 群聊调度）
 
@@ -91,7 +95,15 @@ Telegram 官方禁止机器人互相读取消息；本插件通过**本地群聊
   <img src="./assets/screenshots/04-telegram-group-chief.png" alt="Telegram 多机器人群聊 — 总编接单调度" width="760" />
 </p>
 
-### 5. Telegram 原生富文本与移动端友好卡片表格
+### 5. Telegram 可视化多按钮控制菜单（`/menu`）
+
+在私聊或群聊发送 `/menu` 即弹出原地刷新的多按钮面板：一键切换任意历史会话（`/chats`）、新建/回主聊天、开关双向同步、配置群路由模式与主控 Bot，或实时切换中英文。
+
+<p align="center">
+  <img src="./assets/screenshots/06-telegram-menu.png" alt="Telegram /menu 交互按钮控制面板" width="380" />
+</p>
+
+### 6. Telegram 原生富文本与移动端友好卡片表格
 
 自动将大模型 Markdown 转为 Telegram 富文本 HTML：标题、加粗、中文标点兼容斜体、删除线、可点超链接、嵌套列表、绿色引用块、带复制按钮的语法高亮代码块，以及绝不错位的卡片式表格。
 
