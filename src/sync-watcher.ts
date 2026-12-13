@@ -60,8 +60,8 @@ export interface SyncDiffResult {
 
 /**
  * Pure diff function comparing an Orca chat's latest messages against the stored watermark.
- * - On first sight (`watermark === null`), establishes a baseline watermark without flooding history.
- * - On subsequent checks, returns any new user/assistant messages that were NOT originated by Telegram.
+ * Establishes a baseline without sending history when a watermark cannot be located uniquely.
+ * Otherwise returns new user/assistant messages that were not originated by Telegram.
  */
 export function computeUnsyncedOrcaMessages(params: {
   chatId: string
@@ -80,62 +80,36 @@ export function computeUnsyncedOrcaMessages(params: {
       e.text.trim().length > 0
   )
 
-  if (messages.length === 0) {
-    return {
-      toForward: [],
-      nextWatermark: params.watermark ?? {
-        chatId: params.chatId,
-        lastEntryHash: null,
-        entryCount: 0,
-        initializedAt: now,
-        updatedAt: now
-      },
-      initializedOnly: params.watermark === null
-    }
-  }
-
   const hashed = messages.map((m) => ({
     role: m.role,
     text: m.text.trim(),
     hash: hashEntry(m.role, m.text)
   }))
 
-  const latest = hashed[hashed.length - 1]
-
-  // First sync (or switched to a different Orca chat): record watermark at current tail, do not dump old history
-  if (!params.watermark || params.watermark.chatId !== params.chatId) {
-    return {
-      toForward: [],
-      nextWatermark: {
-        chatId: params.chatId,
-        lastEntryHash: latest.hash,
-        entryCount: hashed.length,
-        initializedAt: now,
-        updatedAt: now
-      },
-      initializedOnly: true
-    }
-  }
-
-  // Locate watermark in current window (search from end to handle repeated texts safely)
-  let startIdx = 0
-  if (params.watermark.lastEntryHash) {
-    let foundIdx = -1
-    for (let i = hashed.length - 1; i >= 0; i--) {
-      if (hashed[i].hash === params.watermark.lastEntryHash) {
-        foundIdx = i
-        break
+  const watermark = params.watermark
+  let startIdx: number | undefined
+  if (
+    watermark?.chatId === params.chatId &&
+    Number.isSafeInteger(watermark.entryCount) &&
+    Number.isSafeInteger(watermark.initializedAt) &&
+    Number.isSafeInteger(watermark.updatedAt) &&
+    watermark.initializedAt >= 0 &&
+    watermark.updatedAt >= watermark.initializedAt &&
+    watermark.updatedAt <= now
+  ) {
+    const anchor = watermark.lastEntryHash
+    if (anchor === null && watermark.entryCount === 0 && (hashed.length > 0 || params.entries.length === 0)) {
+      startIdx = 0
+    } else if (typeof anchor === 'string' && /^[0-9a-f]{24}$/.test(anchor) && watermark.entryCount > 0) {
+      const firstMatch = hashed.findIndex((entry) => entry.hash === anchor)
+      const repeated = hashed.some((entry, index) => index > firstMatch && entry.hash === anchor)
+      if (firstMatch >= 0 && firstMatch < watermark.entryCount && !repeated) {
+        startIdx = firstMatch + 1
       }
     }
-    if (foundIdx >= 0) {
-      startIdx = foundIdx + 1
-    } else {
-      // Watermark scrolled out of the read window: only take the newest message to avoid flooding
-      startIdx = Math.max(0, hashed.length - 1)
-    }
   }
 
-  const fresh = hashed.slice(startIdx)
+  const fresh = startIdx === undefined ? [] : hashed.slice(startIdx)
   const toForward: UnsyncedMessage[] = []
 
   for (const item of fresh) {
@@ -149,11 +123,12 @@ export function computeUnsyncedOrcaMessages(params: {
     toForward,
     nextWatermark: {
       chatId: params.chatId,
-      lastEntryHash: latest.hash,
-      entryCount: hashed.length,
-      initializedAt: params.watermark.initializedAt,
+      lastEntryHash: hashed.at(-1)?.hash ?? null,
+      // A page without eligible messages only proves an empty baseline if it was physically empty.
+      entryCount: hashed.length || params.entries.length,
+      initializedAt: startIdx === undefined ? now : (watermark?.initializedAt ?? now),
       updatedAt: now
     },
-    initializedOnly: false
+    initializedOnly: startIdx === undefined
   }
 }

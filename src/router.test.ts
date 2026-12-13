@@ -12,7 +12,7 @@ import {
   SeenMessageDeduplicator
 } from './group-router'
 import { computeUnsyncedOrcaMessages, EchoSuppressor } from './sync-watcher'
-import type { BotBinding, GroupConfig } from './types'
+import type { BotBinding, GroupConfig, OrcaSessionEntry, SyncWatermark } from './types'
 import type { TelegramMessage } from './telegram-api'
 
 const mockBindings: BotBinding[] = [
@@ -271,10 +271,142 @@ test('computeUnsyncedOrcaMessages initializes watermark cleanly and suppresses T
   assert.equal(afterOrcaTurn.toForward[1].text, 'Orca bot reply for Telegram sync')
 })
 
+function syncFixture() {
+  const echoSuppressor = new EchoSuppressor()
+  const reply = (text: string) => ({ kind: 'message', role: 'assistant' as const, text })
+  const compare = (
+    entries: OrcaSessionEntry[],
+    watermark: SyncWatermark | null,
+    chatId = 'sample-chat'
+  ) => computeUnsyncedOrcaMessages({
+    chatId, entries, watermark, echoSuppressor, mirrorUserFromOrca: false, now: 1000
+  })
+  return { reply, compare, echoSuppressor }
+}
+
+test('sync skips a window when the anchor disappears and forwards the next append once', () => {
+  const { reply, compare } = syncFixture()
+  const previous = compare([reply('Former tail')], null)
+  const window = [reply('Uncertain entry'), reply('New tail')]
+  const gap = compare(window, previous.nextWatermark)
+  assert.equal(gap.initializedOnly, true)
+  assert.deepEqual(gap.toForward, [])
+
+  const appended = [...window, reply('Verified append')]
+  const next = compare(appended, gap.nextWatermark)
+  assert.equal(next.initializedOnly, false)
+  assert.deepEqual(next.toForward.map((entry) => entry.text), ['Verified append'])
+  assert.deepEqual(compare(appended, next.nextWatermark).toForward, [])
+})
+
+test('sync skips a window with duplicate anchors, including normalized equivalent text', () => {
+  const { reply, compare } = syncFixture()
+  const previous = compare([reply('Repeated tail')], null)
+  const window = [reply('Repeated tail'), reply('Repeated  tail'), reply('Ambiguous reply')]
+  const duplicate = compare(window, previous.nextWatermark)
+  assert.equal(duplicate.initializedOnly, true)
+  assert.deepEqual(duplicate.toForward, [])
+  assert.deepEqual(
+    compare([...window, reply('Verified append')], duplicate.nextWatermark).toForward.map((entry) => entry.text),
+    ['Verified append']
+  )
+})
+
+test('sync records an observed empty page and discards the former anchor', () => {
+  const { reply, compare } = syncFixture()
+  const first = compare([], null)
+  assert.equal(first.initializedOnly, true)
+  assert.equal(first.nextWatermark.entryCount, 0)
+  assert.equal(first.nextWatermark.lastEntryHash, null)
+  assert.deepEqual(compare([], first.nextWatermark).toForward, [])
+  assert.deepEqual(
+    compare([reply('First new reply')], first.nextWatermark).toForward.map((entry) => entry.text),
+    ['First new reply']
+  )
+
+  const previous = compare([reply('Old tail')], null)
+  const cleared = compare([], previous.nextWatermark)
+  assert.equal(cleared.initializedOnly, true)
+  assert.deepEqual(cleared.toForward, [])
+  assert.equal(cleared.nextWatermark.lastEntryHash, null)
+  assert.equal(cleared.nextWatermark.entryCount, 0)
+  assert.deepEqual(
+    compare([reply('After clearing'), reply('Old tail')], cleared.nextWatermark).toForward.map((entry) => entry.text),
+    ['After clearing', 'Old tail']
+  )
+})
+
+test('sync establishes a new baseline for a switched chat and malformed watermarks', () => {
+  const { reply, compare } = syncFixture()
+  const previous = compare([reply('Old tail')], null).nextWatermark
+  const window = [reply('Old tail'), reply('Current tail')]
+  const switched = compare(window, previous, 'another-chat')
+  assert.equal(switched.initializedOnly, true)
+  assert.equal(switched.nextWatermark.chatId, 'another-chat')
+  assert.deepEqual(switched.toForward, [])
+  const switchedEmpty = compare([], previous, 'another-chat')
+  assert.equal(switchedEmpty.initializedOnly, true)
+  assert.equal(switchedEmpty.nextWatermark.chatId, 'another-chat')
+  assert.equal(switchedEmpty.nextWatermark.lastEntryHash, null)
+
+  for (const bad of [
+    { ...previous, lastEntryHash: null },
+    { ...previous, entryCount: 0 },
+    { ...previous, entryCount: -1 },
+    { ...previous, entryCount: Number.MAX_SAFE_INTEGER + 1 },
+    { ...previous, lastEntryHash: 'invalid' },
+    { ...previous, initializedAt: -1 },
+    { ...previous, initializedAt: 1000, updatedAt: 999 },
+    { ...previous, updatedAt: 1001 },
+    { ...previous, updatedAt: Number.NaN }
+  ]) {
+    const reset = compare(window, bad)
+    assert.equal(reset.initializedOnly, true)
+    assert.deepEqual(reset.toForward, [])
+    assert.equal(reset.nextWatermark.entryCount, window.length)
+  }
+})
+
+test('sync distinguishes an unobservable tail from a physically empty page', () => {
+  const { compare, reply } = syncFixture()
+  const blank = compare([], null).nextWatermark
+  const tools = compare([{ kind: 'tool' }], blank)
+  assert.equal(tools.initializedOnly, true)
+  assert.deepEqual(tools.toForward, [])
+  const visible = compare([reply('Unproven tail')], tools.nextWatermark)
+  assert.equal(visible.initializedOnly, true)
+  assert.deepEqual(visible.toForward, [])
+  assert.deepEqual(compare([reply('Unproven tail'), reply('New reply')], visible.nextWatermark).toForward.map((entry) => entry.text), ['New reply'])
+})
+
+test('sync requires an anchor position consistent with the prior message count', () => {
+  const { compare, reply } = syncFixture()
+  const watermark = compare([reply('Tail')], null).nextWatermark
+  const altered = compare([reply('Earlier entry'), reply('Tail'), reply('Uncertain reply')], watermark)
+  assert.equal(altered.initializedOnly, true)
+  assert.deepEqual(altered.toForward, [])
+  const preceding = compare([reply('Older entry'), reply('Tail')], null).nextWatermark
+  assert.deepEqual(compare([reply('Tail'), reply('New reply')], preceding).toForward.map((entry) => entry.text), ['New reply'])
+})
+
+test('sync applies the question mirror opt-in and skips command replies and echoes', () => {
+  const { reply, compare, echoSuppressor } = syncFixture()
+  const tail = reply('Baseline')
+  const previous = compare([tail], null).nextWatermark
+  const question = { kind: 'message', role: 'user' as const, text: 'New local question' }
+  echoSuppressor.record('sample-chat', 'assistant', 'Already replied', 1000)
+  const entries = [tail, question, reply(' no_reply '), reply('Already replied'), reply('Fresh reply')]
+  const diff = (mirrorUserFromOrca: boolean) => computeUnsyncedOrcaMessages({
+    chatId: 'sample-chat', entries, watermark: previous, echoSuppressor, mirrorUserFromOrca, now: 1000
+  })
+  assert.deepEqual(diff(false).toForward.map((entry) => entry.text), ['Fresh reply'])
+  assert.deepEqual(diff(true).toForward.map((entry) => entry.text), ['New local question', 'Fresh reply'])
+})
+
 test('markdownToTelegramHtml renders headings, bold, code, lists, file:// links, https links, and tables cleanly', () => {
   const md = [
     '### 1. 已安装的 LibTV 官方套件（`v1.1.0`）',
-    '- **Codex 官方插件**：位于 [libtv/1.1.0](file:///Users/patrickdu/.codex/libtv)',
+    '- **Codex 官方插件**：位于 [libtv/1.1.0](file:///tmp/sample-plugin)',
     '- **网站**：[LibTV](https://mcp.liblib.tv/mcp?a=1&b=2)',
     '- **新建**：**`libtv-director`**',
     '---',
